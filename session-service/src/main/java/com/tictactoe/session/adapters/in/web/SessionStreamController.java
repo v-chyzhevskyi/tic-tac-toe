@@ -26,12 +26,10 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RestController
 class SessionStreamController implements AutoCloseable {
 
-  /** EventSource reconnects with Last-Event-ID after this, which is harmless. */
-  private static final Duration STREAM_TIMEOUT = Duration.ofMinutes(10);
-
   private final GetSession getSession;
   private final SessionFeed feed;
   private final Duration heartbeat;
+  private final Duration timeout;
   private final ScheduledExecutorService heartbeats =
       Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory());
 
@@ -39,6 +37,7 @@ class SessionStreamController implements AutoCloseable {
     this.getSession = getSession;
     this.feed = feed;
     this.heartbeat = settings.heartbeat();
+    this.timeout = settings.timeout();
   }
 
   @GetMapping(
@@ -51,7 +50,7 @@ class SessionStreamController implements AutoCloseable {
         sessionId,
         () -> {
           getSession.execute(sessionId); // unknown → the shared 404, before a stream opens
-          SseEmitter emitter = new SseEmitter(STREAM_TIMEOUT.toMillis());
+          SseEmitter emitter = new SseEmitter(timeout.toMillis());
           SseFeedSubscriber subscriber = new SseFeedSubscriber(emitter);
           ScheduledFuture<?> keepAlive =
               heartbeats.scheduleAtFixedRate(
@@ -65,7 +64,10 @@ class SessionStreamController implements AutoCloseable {
                 feed.unsubscribe(sessionId, subscriber);
               };
           emitter.onCompletion(cleanup);
-          emitter.onTimeout(cleanup);
+          emitter.onTimeout(() -> {
+            cleanup.run();
+            emitter.complete(); // end it like a finished stream, not as a request failure
+          });
           emitter.onError(error -> cleanup.run());
           try {
             // One comment first, on this thread and before any replay: it commits the response,

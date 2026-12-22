@@ -109,7 +109,7 @@ public class SessionConfig {
 
   @Bean
   StreamSettings streamSettings(SimulationProperties simulation) {
-    return new StreamSettings(simulation.heartbeat());
+    return new StreamSettings(simulation.heartbeat(), simulation.streamTimeout());
   }
 
   @Bean

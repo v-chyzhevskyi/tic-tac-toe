@@ -22,6 +22,7 @@ simulation:
   read-timeout: 1s
   session-limit: 100
   heartbeat: 15s
+  stream-timeout: 10m
   # Retention (ADR-0007). Invariant across services: the engine's engine.retention.game-ttl
   # must be >= finished-ttl + 5 min, so an engine game outlives its session.
   retention:

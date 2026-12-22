@@ -18,6 +18,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param sessionLimit running-session limit: sessions that are created or running (AC-03). Default
  *     100
  * @param heartbeat SSE keep-alive comment interval while a stream is idle. Default 15 s
+ * @param streamTimeout how long one SSE stream stays open before it is closed; the page's
+ *     EventSource then reconnects with Last-Event-ID, which is harmless. Default 10 min
  * @param retention when ended and never-started sessions are removed (ADR-0007)
  */
 @ConfigurationProperties("simulation")
@@ -30,6 +32,7 @@ public record SimulationProperties(
     @DefaultValue("1s") Duration readTimeout,
     @DefaultValue("100") int sessionLimit,
     @DefaultValue("15s") Duration heartbeat,
+    @DefaultValue("10m") Duration streamTimeout,
     @DefaultValue Retention retention) {
 
   /**
@@ -66,6 +69,7 @@ public record SimulationProperties(
     requirePositive("simulation.max-backoff", maxBackoff);
     requirePositive("simulation.connect-timeout", connectTimeout);
     requirePositive("simulation.read-timeout", readTimeout);
+    requirePositive("simulation.stream-timeout", streamTimeout);
     requirePositive("simulation.heartbeat", heartbeat);
     if (sessionLimit < 1) {
       throw new IllegalArgumentException("simulation.session-limit must be at least 1");
