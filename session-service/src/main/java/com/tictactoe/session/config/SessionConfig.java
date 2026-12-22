@@ -4,6 +4,7 @@ import com.tictactoe.session.adapters.out.engine.EngineClient;
 import com.tictactoe.session.adapters.out.memory.InMemorySessionRepository;
 import com.tictactoe.session.app.CreateSession;
 import com.tictactoe.session.app.EnginePort;
+import com.tictactoe.session.app.ExpireSessions;
 import com.tictactoe.session.app.GetSession;
 import com.tictactoe.session.app.Pacer;
 import com.tictactoe.session.app.SessionFeed;
@@ -19,10 +20,12 @@ import java.util.concurrent.Executors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.web.client.RestClient;
 
 /** Wires the session service. Plain classes, constructor injection only. */
 @Configuration
+@EnableScheduling
 public class SessionConfig {
 
   @Bean
@@ -120,5 +123,16 @@ public class SessionConfig {
   @Bean
   GetSession getSession(SessionRepository sessions) {
     return new GetSession(sessions);
+  }
+
+  @Bean
+  ExpireSessions expireSessions(
+      SessionRepository sessions, SessionFeed feed, Clock clock, SimulationProperties simulation) {
+    return new ExpireSessions(
+        sessions,
+        feed,
+        clock,
+        simulation.retention().finishedTtl(),
+        simulation.retention().neverStartedTtl());
   }
 }

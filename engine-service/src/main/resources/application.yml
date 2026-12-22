@@ -8,6 +8,12 @@ spring:
     # additionalProperties: false on every request body (openapi.yaml)
     deserialization:
       fail-on-unknown-properties: true
+# Retention (ADR-0007). Invariant across services: game-ttl >= the session service's
+# simulation.retention.finished-ttl + 5 min, so an engine game outlives its session.
+engine:
+  retention:
+    game-ttl: 25m
+    sweep-interval: 60s
 server:
   port: ${PORT:8081}
 management:

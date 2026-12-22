@@ -19,7 +19,7 @@
 | T12 | Wire the session service: SimulationProperties, Clock, Random, Pacer and the virtual-thread executor | wiring | candidate (take-home author) | S | T11 | done |
 | T13 | Serve the session REST API: strategies, create, start and details | ports | candidate (take-home author) | M | T12 | done |
 | T14 | Stream a session's moves over SSE with Last-Event-ID replay | ports | candidate (take-home author) | M | T13 | done |
-| T15 | Sweep expired sessions and games on offset retention timers in both services | app | candidate (take-home author) | M | T02, T12 | todo |
+| T15 | Sweep expired sessions and games on offset retention timers in both services | app | candidate (take-home author) | M | T02, T12 | done |
 | T16 | Build SCR-01 on the game page: strategy pickers and Start (create, then start) | ui | candidate (take-home author) | M | T13 | todo |
 | T17 | Build SCR-02 live view: replay, live moves, result and reconnect | ui | candidate (take-home author) | M | T14, T16 | todo |
 | T18 | Show errored sessions and SCR-03 (session unavailable) on the game page | ui | candidate (take-home author) | S | T17 | todo |

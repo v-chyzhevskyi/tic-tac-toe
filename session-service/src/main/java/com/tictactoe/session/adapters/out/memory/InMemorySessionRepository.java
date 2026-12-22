@@ -4,11 +4,14 @@ import com.tictactoe.session.app.SessionRepository;
 import com.tictactoe.session.domain.Session;
 import com.tictactoe.session.domain.SessionLimitReachedException;
 import com.tictactoe.session.domain.SessionNotFoundException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /**
@@ -52,6 +55,26 @@ public class InMemorySessionRepository implements SessionRepository {
       throw new SessionNotFoundException();
     }
     return updated;
+  }
+
+  @Override
+  public List<UUID> removeIf(Predicate<Session> expired) {
+    List<UUID> removed = new ArrayList<>();
+    for (UUID id : sessions.keySet()) {
+      sessions.computeIfPresent(
+          id,
+          (key, session) -> {
+            if (!expired.test(session)) {
+              return session;
+            }
+            if (!session.isEnded()) {
+              active.decrementAndGet();
+            }
+            removed.add(key);
+            return null;
+          });
+    }
+    return removed;
   }
 
   /** Sessions currently holding a slot. */

@@ -18,6 +18,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param sessionLimit running-session limit: sessions that are created or running (AC-03). Default
  *     100
  * @param heartbeat SSE keep-alive comment interval while a stream is idle. Default 15 s
+ * @param retention when ended and never-started sessions are removed (ADR-0007)
  */
 @ConfigurationProperties("simulation")
 public record SimulationProperties(
@@ -28,7 +29,30 @@ public record SimulationProperties(
     @DefaultValue("500ms") Duration connectTimeout,
     @DefaultValue("1s") Duration readTimeout,
     @DefaultValue("100") int sessionLimit,
-    @DefaultValue("15s") Duration heartbeat) {
+    @DefaultValue("15s") Duration heartbeat,
+    @DefaultValue Retention retention) {
+
+  /**
+   * Retention (ADR-0007). Invariant across services: the engine's {@code engine.retention.game-ttl}
+   * must be at least {@code finished-ttl} + 5 min, so an engine game outlives its session.
+   *
+   * @param finishedTtl a finished or errored session is removed this long after it ended. Default
+   *     20 min
+   * @param neverStartedTtl a created session that was never started is removed this long after
+   *     creation. Default 15 min
+   * @param sweepInterval how often the sweep runs. Default 60 s
+   */
+  public record Retention(
+      @DefaultValue("20m") Duration finishedTtl,
+      @DefaultValue("15m") Duration neverStartedTtl,
+      @DefaultValue("60s") Duration sweepInterval) {
+
+    public Retention {
+      requirePositive("simulation.retention.finished-ttl", finishedTtl);
+      requirePositive("simulation.retention.never-started-ttl", neverStartedTtl);
+      requirePositive("simulation.retention.sweep-interval", sweepInterval);
+    }
+  }
 
   private static final Duration MIN_PACE = Duration.ofMillis(500);
   private static final Duration MAX_PACE = Duration.ofSeconds(2);

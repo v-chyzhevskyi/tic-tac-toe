@@ -3,6 +3,7 @@ package com.tictactoe.engine.app;
 import com.tictactoe.engine.domain.Game;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /** Port: where games live. Every change to one game is atomic. */
@@ -18,4 +19,10 @@ public interface GameRepository {
    * thrown by {@code change} leaves the game unchanged.
    */
   Game update(UUID id, UnaryOperator<Game> change);
+
+  /**
+   * Removes every game for which {@code expired} holds, re-checking it inside each game's atomic
+   * step. Returns how many were removed.
+   */
+  int removeIf(Predicate<Game> expired);
 }

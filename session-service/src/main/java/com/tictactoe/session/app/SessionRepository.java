@@ -1,8 +1,10 @@
 package com.tictactoe.session.app;
 
 import com.tictactoe.session.domain.Session;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /** Port: where sessions live. Every change to one session is atomic. */
@@ -22,4 +24,10 @@ public interface SessionRepository {
    * slot is released inside the same step when the session ends.
    */
   Session update(UUID id, UnaryOperator<Session> change);
+
+  /**
+   * Removes every session for which {@code expired} holds, re-checking it inside each session's
+   * atomic step; a removed session that still held a slot releases it. Returns the removed ids.
+   */
+  List<UUID> removeIf(Predicate<Session> expired);
 }

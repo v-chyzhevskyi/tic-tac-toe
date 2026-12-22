@@ -126,6 +126,21 @@ public class SessionFeed {
     }
   }
 
+  /** Completes every follower of a session that no longer exists (removed by retention). */
+  public void close(UUID sessionId) {
+    Channel channel = channels.remove(sessionId);
+    if (channel == null) {
+      return;
+    }
+    channel.lock.lock();
+    try {
+      channel.subscribers.forEach(FeedSubscriber::complete);
+      channel.subscribers.clear();
+    } finally {
+      channel.lock.unlock();
+    }
+  }
+
   /**
    * Drops a subscriber that went away on its own (client disconnect, timeout). The channel itself
    * stays until the session ends: removing it while a publisher waits on its lock would let a new

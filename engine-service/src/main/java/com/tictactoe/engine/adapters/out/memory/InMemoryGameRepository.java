@@ -7,6 +7,8 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /** Games in a {@link ConcurrentHashMap}; each update is one atomic {@code computeIfPresent}. */
@@ -31,5 +33,22 @@ public class InMemoryGameRepository implements GameRepository {
       throw new GameNotFoundException(id);
     }
     return updated;
+  }
+
+  @Override
+  public int removeIf(Predicate<Game> expired) {
+    AtomicInteger removed = new AtomicInteger();
+    for (UUID id : games.keySet()) {
+      games.computeIfPresent(
+          id,
+          (key, game) -> {
+            if (expired.test(game)) {
+              removed.incrementAndGet();
+              return null;
+            }
+            return game;
+          });
+    }
+    return removed.get();
   }
 }
