@@ -10,7 +10,7 @@
 | T03 | Serve the engine game API with RFC 9457 Problem Details | ports | candidate (take-home author) | M | T02 | done |
 | T04 | Model the Session aggregate and its simulation-state machine | domain | candidate (take-home author) | M | — | done |
 | T05 | Implement the random and rule-based strategies and the strategy catalog | domain | candidate (take-home author) | S | T04 | done |
-| T06 | Implement the 5 s per-move RetryBudget with capped, jittered backoff | domain | candidate (take-home author) | S | — | todo |
+| T06 | Implement the 5 s per-move RetryBudget with capped, jittered backoff | domain | candidate (take-home author) | S | — | done |
 | T07 | Call the engine through a RestClient adapter that classifies every outcome | infra | candidate (take-home author) | M | T04 | todo |
 | T08 | Create, start and fetch sessions with an atomic running-session limit | app | candidate (take-home author) | M | T04, T05 | todo |
 | T09 | Build the SessionFeed: replay-then-live fan-out under a per-session lock | app | candidate (take-home author) | M | T04 | todo |
