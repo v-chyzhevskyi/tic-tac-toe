@@ -49,7 +49,7 @@ The demo viewer picks a strategy for X and for O and presses Start (US-01). Entr
 | State | Trigger / condition | Components (from the inventory) | Source-ref |
 |---|---|---|---|
 | loading | Page opened, `GET /api/v1/strategies` in flight. Both pickers and Start are disabled. Status reads "Loading strategies…" (`listStrategies` fills the pickers, contract §/api/v1/strategies) | `NEW: StrategyPicker` ×2 (disabled), `Button` (disabled), `Board` + 9 empty `Cell`, `StatusLine` | wireframe A |
-| default | Strategies loaded. Each picker lists `StrategyCatalog.strategies`, preselected to X = `rule-based` and O = `random` (the AC-01 example) when offered, otherwise to the first entry. Start is enabled. Status reads "Choose a strategy for X and O, then press Start." | `NEW: StrategyPicker` ×2, `Button` "Start", `Board` + 9 empty `Cell`, `StatusLine` | wireframe B |
+| default | Strategies loaded. Each picker lists `StrategyCatalog.strategies`, preselected to X = `rule-based` and O = `random` (the AC-01 example) when offered, otherwise to the first entry. Start is enabled. Status reads "Choose a strategy for X and O, then press Start." | `NEW: StrategyPicker` ×2, `Button` "Start Simulation", `Board` + 9 empty `Cell`, `StatusLine` | wireframe B |
 | starting (loading) | Start pressed. `POST /api/v1/sessions`, then `POST …/{id}/start`, are in flight (Flow 4, AC-01). Start is disabled and reads "Starting…", and the pickers are disabled. On `202` → SCR-02 (state `empty`) | `NEW: StrategyPicker` ×2 (disabled), `Button` "Starting…" (disabled), `Board`, `StatusLine` "Simulation: created" once the create response is in | wireframe B (button label only) |
 | error — unknown strategy | Create answered `422` `session.unknown_strategy` (AC-02, Flow 4 alt 1). No session is created. `Notice` shows the Problem `detail`, which names the available strategies. The pickers are refilled from `availableStrategies`. The page stays on SCR-01 and Start is enabled again | `NEW: Notice` (error), `NEW: StrategyPicker` ×2, `Button`, `Board`, `StatusLine` | wireframe C |
 | error — limit reached | Create answered `422` `session.limit_reached` (AC-03, Flow 4 alt 2). No session is created. `Notice` reads "Too many games are running. Try again shortly." (Problem `detail`). The page stays on SCR-01 and Start is enabled again | `NEW: Notice` (error), `NEW: StrategyPicker` ×2, `Button`, `Board`, `StatusLine` | wireframe C (text differs) |
@@ -65,7 +65,7 @@ A — loading                                 B — default
 |                                        |  |                                        |
 | X: [ ……………        v] (disabled)        |  | X: [ rule-based   v]                   |
 | O: [ ……………        v] (disabled)        |  | O: [ random       v]                   |
-| [ Start ] (disabled)                   |  | [ Start ]                              |
+| [ Start Simulation ] (disabled)        |  | [ Start Simulation ]                   |
 |                                        |  |                                        |
 |   +----+----+----+                     |  |   +----+----+----+                     |
 |   |    |    |    |                     |  |   |    |    |    |                     |
@@ -84,7 +84,7 @@ C — error (unknown strategy shown; limit-reached / couldn't-start use the same
 |                                        |
 | X: [ rule-based   v]                   |
 | O: [ random       v]                   |
-| [ Start ]                              |
+| [ Start Simulation ]                   |
 | +------------------------------------+ |
 | | ! That strategy is not offered.    | |
 | |   Available strategies: random,    | |
@@ -100,7 +100,7 @@ The demo viewer watches one session live until it finishes or errors (US-02, US-
 
 | State | Trigger / condition | Components (from the inventory) | Source-ref |
 |---|---|---|---|
-| loading (connecting) | `EventSource` on `…/{id}/events` is opening and the replay has not arrived yet (Critical flows 1 and 3, "follow the session's live stream"). Board and log are empty. Status reads "Connecting…". On a `404` before the stream opens (`onerror` with `readyState = CLOSED`) → SCR-03 | `NEW: StrategyPicker` ×2, `Button` "Start", `Board` + empty `Cell`s, `MoveLog` (empty), `StatusLine` "Connecting…" | wireframe D |
+| loading (connecting) | `EventSource` on `…/{id}/events` is opening and the replay has not arrived yet (Critical flows 1 and 3, "follow the session's live stream"). Board and log are empty. Status reads "Connecting…". On a `404` before the stream opens (`onerror` with `readyState = CLOSED`) → SCR-03 | `NEW: StrategyPicker` ×2, `Button` "Start Simulation", `Board` + empty `Cell`s, `MoveLog` (empty), `StatusLine` "Connecting…" | wireframe D |
 | empty | The stream is open, the session is running and no move is confirmed yet (AC-01: first move ≤ 2 s at the default pace; AC-07c: while the engine is down and the retry budget is not spent). `MoveLog` reads "Waiting for the first move…". Game: In progress · Simulation: running | `Board` + empty `Cell`s, `MoveLog` (placeholder row), `StatusLine` ×2 (Game / Simulation), Start controls | wireframe D (status lines filled) |
 | default (live) | `move` events arrive, from the replay of moves 1..N and then live (AC-05, AC-06, AC-12, Critical flows 1 and 3). Each one puts `X` / `O` in its `Cell` and appends "#N X → row r, col c" to `MoveLog`, in `seq` order. A `seq` that is already drawn is ignored. Game: In progress · Simulation: running | `Board` + `Cell`s, `MoveLog`, `StatusLine` ×2, Start controls | wireframe E |
 | reconnecting | The stream drops mid-game and `EventSource` retries on its own (`onerror` with `readyState = CONNECTING`; ux-flows Flow US-02 "connection drops" → US-03, Critical flow 3). The board and log stay as they are, Game and Simulation do not change, and a third `StatusLine` reads "Connection lost — reconnecting…". When the stream reopens, the replay after `Last-Event-ID` fills any gap and the page goes back to `default`, `success` or `error` | `Board`, `MoveLog`, `StatusLine` ×3, Start controls | wireframe E + reconnect line |
@@ -118,7 +118,7 @@ D — loading (connecting) / empty
 +----------------------------------------+
 | Distributed Tic Tac Toe                |
 | X: [ rule-based v]  O: [ random v]     |
-| [ Start ]                              |
+| [ Start Simulation ]                   |
 |                                        |
 |   +----+----+----+   Moves             |
 |   |    |    |    |   Waiting for the   |
@@ -136,7 +136,7 @@ E — default (live)                           F — success (won)
 +----------------------------------------+  +----------------------------------------+
 | Distributed Tic Tac Toe                |  | Distributed Tic Tac Toe                |
 | X: [ rule-based v]  O: [ random v]     |  | X: [ rule-based v]  O: [ random v]     |
-| [ Start ]                              |  | [ Start ]                              |
+| [ Start Simulation ]                   |  | [ Start Simulation ]                   |
 |                                        |  |                                        |
 |   +----+----+----+   Moves             |  |   +====+====+====+   Moves             |
 |   | X  |    |    |   1. X → row 1,col 1|  |   # X  # X  # X  #   1. X → row 1,col 1|
@@ -155,7 +155,7 @@ G — error (engine unavailable shown; game lost / rule refused use the same slo
 +----------------------------------------+
 | Distributed Tic Tac Toe                |
 | X: [ rule-based v]  O: [ random v]     |
-| [ Start ]                              |
+| [ Start Simulation ]                   |
 | +------------------------------------+ |
 | | ! The game engine is unavailable.  | |
 | +------------------------------------+ |

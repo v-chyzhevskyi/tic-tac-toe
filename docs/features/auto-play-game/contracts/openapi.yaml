@@ -119,14 +119,16 @@ paths:
         Submits move `seq` for `player` at `cell`. Evaluated inside one atomic per-game update, in this
         order (ADR-0003, Flow 6). The order matters:
         1. unknown game → 404 `game.not_found` (AC-09);
-        2. `seq ≤ N` with the same cell as the move applied under `seq` → **200 with the original
+        2. `seq ≤ N` and `player` is not the player who made move `seq` → 422 `game.out_of_turn`
+           (AC-14: a move naming the other player is refused as out of turn), whatever the cell;
+        3. `seq ≤ N` with the same cell as the move applied under `seq` → **200 with the original
            confirmation**, the board and status right after move `seq`; nothing is applied again (AC-13, AC-14b);
-        3. `seq ≤ N` with a different cell → 409 `game.sequence_conflict` (AC-14);
-        4. game won or drawn and `seq > N` → 422 `game.already_over` (AC-11);
-        5. `seq > N + 1` → 409 `game.sequence_conflict` (AC-14);
-        6. `player` is not the player of `seq` (odd = X, even = O) → 422 `game.out_of_turn`; cell off the
+        4. `seq ≤ N` with a different cell → 409 `game.sequence_conflict` (AC-14);
+        5. game won or drawn and `seq > N` → 422 `game.already_over` (AC-11);
+        6. `seq > N + 1` → 409 `game.sequence_conflict` (AC-14);
+        7. `player` is not the player of `seq` (odd = X, even = O) → 422 `game.out_of_turn`; cell off the
            board → 422 `game.cell_off_board`; cell occupied → 422 `game.cell_occupied` (AC-10);
-        7. otherwise the move is applied → 200 with its confirmation.
+        8. otherwise the move is applied → 200 with its confirmation.
 
         A first application and an identical retry return the **same** status and body, so the caller can
         retry after a timeout without any reconciliation (ADR-0005). A refusal leaves the board unchanged.
@@ -252,6 +254,8 @@ paths:
               schema: { $ref: "#/components/schemas/StrategyCatalog" }
               example:
                 strategies: [random, rule-based]
+        "500":
+          $ref: "#/components/responses/SessionInternalError"
 
   /api/v1/sessions:
     servers:
@@ -329,6 +333,8 @@ paths:
                     status: 422
                     detail: "Too many games are running. Try again shortly."
                     code: session.limit_reached
+        "500":
+          $ref: "#/components/responses/SessionInternalError"
 
   /api/v1/sessions/{sessionId}:
     servers:
@@ -379,6 +385,8 @@ paths:
                     error: { kind: ENGINE_UNAVAILABLE, message: "The game engine is unavailable.", rule: null }
         "404":
           $ref: "#/components/responses/SessionNotFound"
+        "500":
+          $ref: "#/components/responses/SessionInternalError"
 
   /api/v1/sessions/{sessionId}/start:
     servers:
@@ -426,6 +434,8 @@ paths:
                 status: 409
                 detail: "A session plays its game only once."
                 code: session.already_started
+        "500":
+          $ref: "#/components/responses/SessionInternalError"
 
   /api/v1/sessions/{sessionId}/events:
     servers:
@@ -467,6 +477,8 @@ paths:
                 data: {"gameStatus":"DRAW","winner":null,"winningLine":null}
         "404":
           $ref: "#/components/responses/SessionNotFound"
+        "500":
+          $ref: "#/components/responses/SessionInternalError"
 
 components:
   parameters:
@@ -520,6 +532,16 @@ components:
             title: Internal Server Error
             status: 500
             code: game.internal_error
+    SessionInternalError:
+      description: Unexpected session-service failure. No stack trace or internal detail is sent
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: "about:blank"
+            title: Internal Server Error
+            status: 500
+            code: session.internal_error
 
   schemas:
     # ── Error body: RFC 9457 Problem Details + the neutral `code` extension ──
@@ -555,6 +577,7 @@ components:
             - session.limit_reached
             - session.not_found
             - session.already_started
+            - session.internal_error
         availableStrategies:
           type: array
           description: Only on `session.unknown_strategy`. The offered strategies (AC-02)

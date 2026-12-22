@@ -109,7 +109,7 @@ may exist with no session (SAD §11). Both are expected states.
 applied move `K` for the identical-retry check (AC-13, Flow 6) → `appliedMoves.get(K - 1)`, O(1). Retention
 sweep → full scan (see Indexes).
 **Constraints:** every submission runs the ADR-0003 ordered checks **inside one `compute(id, …)`**: unknown →
-identical retry → different cell under an applied `seq` → game over and `K > N` → `K > N + 1` → wrong player,
+other player under an applied `seq` → identical retry → different cell under an applied `seq` → game over and `K > N` → `K > N + 1` → wrong player,
 occupied or off-board → append. Concurrent submissions of the same `seq` therefore serialize (AC-14b). Once
 `status != IN_PROGRESS`, no move is ever appended (AC-11).
 

@@ -33,12 +33,13 @@ The session submits each move to the engine as `(gameId, seq, player, cell)` and
 
 **Chosen:** option 1. A submission is evaluated inside one atomic `compute` on the game, in this order:
 
-1. `seq ≤ N` and the same player and cell as the move applied under `seq` → **success**, with the original confirmation: the board and game status right after move `seq`, rebuilt from moves 1..`seq`.
-2. `seq ≤ N` with a different cell → **409**, rule "each move number is accepted once and in order".
-3. The game is won or drawn and `seq > N` → **422**, rule "the game is already over" (AC-11).
-4. `seq > N + 1` → **409**, rule "each move number is accepted once and in order".
-5. `seq = N + 1`: a player that does not match the parity (odd = X, even = O), an occupied cell or an off-board cell → **422**, naming the broken rule (AC-10, AC-14).
-6. Otherwise → apply the move, decide the status (in progress / won with winner and winning line / draw), return the confirmation.
+1. `seq ≤ N` and a player other than the one who made move `seq` → **422**, rule "out of turn", whatever the cell (AC-14: a move naming the other player is refused as out of turn). *(Added 2026-12-22 after review: the implementation always checked this first; this list had left it out.)*
+2. `seq ≤ N` and the same player and cell as the move applied under `seq` → **success**, with the original confirmation: the board and game status right after move `seq`, rebuilt from moves 1..`seq`.
+3. `seq ≤ N` with a different cell → **409**, rule "each move number is accepted once and in order".
+4. The game is won or drawn and `seq > N` → **422**, rule "the game is already over" (AC-11).
+5. `seq > N + 1` → **409**, rule "each move number is accepted once and in order".
+6. `seq = N + 1`: a player that does not match the parity (odd = X, even = O), an occupied cell or an off-board cell → **422**, naming the broken rule (AC-10, AC-14).
+7. Otherwise → apply the move, decide the status (in progress / won with winner and winning line / draw), return the confirmation.
 
 Unknown game → **404**. Because all of this happens in one `compute` per game, two simultaneous submissions of `N + 1` serialize: the identical one gets the same confirmation, and a different one is refused (AC-14b). Option 2 moves the "did my move land" judgment into the session and adds a round trip that can itself time out. Option 3 duplicates what `(gameId, seq)` already identifies uniquely.
 

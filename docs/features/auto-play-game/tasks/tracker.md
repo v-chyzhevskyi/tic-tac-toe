@@ -33,6 +33,17 @@
 | T26 | Classify engine answers to create-game and malformed requests consistently | infra | candidate (take-home author) | S | T07, T11 | done |
 | T27 | Close an SSE stream quietly when its emitter times out | ports | candidate (take-home author) | S | T14 | done |
 | T28 | Remove single-sample timing asserts and the adapter's dependency on config | tests | candidate (take-home author) | S | T13, T14 | done |
-| T29 | Bring the contract, tracker, screens, README and test plan in line with the code | docs | candidate (take-home author) | S | T22, T26 | todo |
+| T29 | Bring the contract, tracker, screens, README and test plan in line with the code | docs | candidate (take-home author) | S | T22, T26 | done |
 
 **Total:** 29 tasks (T22–T29 are review follow-ups from `_review/review-2026-12-22.md`), ~22 person-days (S = ½ day, M = 1 day).
+
+## Edits outside a task's `files_hint`
+
+Recorded after review (`_review/review-2026-12-22.md` F-11). No test was weakened in any of them.
+
+- **T19** (`b8fecb1`, layer `tests`) changed production code in `SessionStreamController`: an opening keep-alive comment that commits the SSE response at once. It is really a follow-up fix to **T14**, which owns the stream; `SessionStreamControllerTest` was adjusted to skip that comment and its heartbeat test now checks both comments.
+- **T15** (`2f99578`) changed `app/SessionFeed.java`, to close a removed session's followers.
+- **T21** (`79b2a5b`) changed `CLAUDE.md` (documents the page-component test tier) and `session-service/build.gradle.kts` (the `installPlaywrightBrowsers` task CI runs).
+- **T22** (`aa296ce`) changed `SimulationRunnerTest`, only to pass `RetryBudget`'s new constructor argument.
+- **T27** (`def754c`) added `simulation.stream-timeout` to `SimulationProperties` and `application.yml`, so the stream timeout can be reached in a test.
+

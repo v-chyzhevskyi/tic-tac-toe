@@ -13,6 +13,10 @@ as it happens.
 
 Prerequisite: a JDK 21. Nothing else is needed; the Gradle wrapper fetches the rest.
 
+On Linux, run `./gradlew :session-service:installPlaywrightBrowsers` once before the first test run:
+the page tests use a headless Chromium, and this installs it together with the system libraries it
+needs. On macOS and Windows the first test run downloads it by itself.
+
 ```bash
 ./run.sh
 ```
