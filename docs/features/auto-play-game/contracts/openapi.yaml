@@ -1,0 +1,773 @@
+# Contract for auto-play-game — DERIVED, not hand-written:
+#   fields + constraints  ← data-model.md (Game, MoveConfirmation, Session, ConfirmedMove, ErrorReason)
+#   error responses       ← sad.md §6 alt-branches (Critical flows 1–3, Flows 4–8) + ADR-0003 check order
+#   endpoint list + shape ← spec.md §4 US-01..US-09 / §5 AC-01..AC-19
+# Traceability per field: api-sync-report.md. SSE event contract: events.md.
+#
+# Deviations from the api-skill defaults (each recorded in api-sync-report.md):
+#   - Error body = RFC 9457 Problem Details + `code` extension (repo convention, CLAUDE.md / architecture-map §Conventions).
+#   - No BearerAuth: no authentication by design (spec §3 non-goal, §6.1). Global `security: []`.
+#   - No Idempotency-Key: a move is idempotent by (gameId, seq) — ADR-0003 rejected a key-based cache.
+#   - No list endpoints, so no cursor pagination: sessions are never listed (AC-16).
+#   - Status rule (owner decision at api): business-rule error → 422, resource-state conflict → 409, malformed request → 400.
+#
+# Both services live in this one document; each path pins its own `servers`. The services share NO code
+# (project ADR-0002): each implements its own copy of the shared wire shapes below (Player, Cell, Board, …).
+openapi: 3.1.0
+
+info:
+  title: auto-play-game API (engine-service + session-service)
+  version: 0.1.0
+  description: |
+    Two independent services play a game of Tic Tac Toe against each other automatically, and a single
+    static game page shows it live. The engine-service is the only authority on a game's board, turn and
+    outcome: it validates sequenced moves and replays the original confirmation for an identical retry, so a
+    timeout can neither double a mark nor fail a healthy game. The session-service creates sessions, plays
+    each session's game in the background with each automated player's strategy, records only moves the
+    engine confirmed, and pushes them live to the page over server-sent events (events.md). A hiring
+    reviewer can fetch a session's details and, separately, the engine's own view of its game to check that
+    both agree.
+
+servers:
+  - url: http://localhost:8080
+    description: session-service (local run; the only service published in docker compose)
+  - url: http://localhost:8081
+    description: engine-service (local run only; compose network only in docker compose)
+
+# No authentication (spec §3, §6.1). A session is reachable only by its unguessable id.
+security: []
+
+tags:
+  - name: engine
+    description: engine-service — games and sequenced, idempotent moves (port 8081)
+  - name: session
+    description: session-service — sessions, simulation, live stream (port 8080)
+
+paths:
+  # ───────────────────────────── engine-service ─────────────────────────────
+  /api/v1/games:
+    servers:
+      - url: http://localhost:8081
+        description: engine-service
+    post:
+      tags: [engine]
+      summary: Create a game
+      description: |
+        Creates an empty game, X to move first. Called by the session's simulation loop (Critical flow 1,
+        Flow 5). Not idempotent: a retried create whose answer was lost leaves an orphan game, which the
+        retention sweep removes (SAD §11, ADR-0007). Takes no request body.
+      operationId: createGame
+      responses:
+        "201":
+          description: Game created
+          headers:
+            Location:
+              description: URL of the new game, `/api/v1/games/{gameId}`
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Game" }
+              example:
+                id: "00000000-0000-4000-8000-0000000000a1"
+                board: [EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY]
+                status: IN_PROGRESS
+                winner: null
+                winningLine: null
+                moves: []
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/games/{gameId}:
+    servers:
+      - url: http://localhost:8081
+        description: engine-service
+    parameters:
+      - $ref: "#/components/parameters/GameId"
+    get:
+      tags: [engine]
+      summary: Get the engine's view of a game
+      description: The engine's board, status, outcome and applied moves, so a reviewer can compare it with the session's details (US-07, AC-15, Flow 8).
+      operationId: getGame
+      responses:
+        "200":
+          description: The game
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Game" }
+              example:
+                id: "00000000-0000-4000-8000-0000000000a1"
+                board: [X, EMPTY, EMPTY, EMPTY, O, EMPTY, EMPTY, EMPTY, EMPTY]
+                status: IN_PROGRESS
+                winner: null
+                winningLine: null
+                moves:
+                  - { seq: 1, player: X, cell: { row: 0, col: 0 } }
+                  - { seq: 2, player: O, cell: { row: 1, col: 1 } }
+        "404":
+          $ref: "#/components/responses/GameNotFound"
+
+  /api/v1/games/{gameId}/moves:
+    servers:
+      - url: http://localhost:8081
+        description: engine-service
+    parameters:
+      - $ref: "#/components/parameters/GameId"
+    post:
+      tags: [engine]
+      summary: Submit a sequenced move
+      description: |
+        Submits move `seq` for `player` at `cell`. Evaluated inside one atomic per-game update, in this
+        order (ADR-0003, Flow 6). The order matters:
+        1. unknown game → 404 `game.not_found` (AC-09);
+        2. `seq ≤ N` with the same cell as the move applied under `seq` → **200 with the original
+           confirmation**, the board and status right after move `seq`; nothing is applied again (AC-13, AC-14b);
+        3. `seq ≤ N` with a different cell → 409 `game.sequence_conflict` (AC-14);
+        4. game won or drawn and `seq > N` → 422 `game.already_over` (AC-11);
+        5. `seq > N + 1` → 409 `game.sequence_conflict` (AC-14);
+        6. `player` is not the player of `seq` (odd = X, even = O) → 422 `game.out_of_turn`; cell off the
+           board → 422 `game.cell_off_board`; cell occupied → 422 `game.cell_occupied` (AC-10);
+        7. otherwise the move is applied → 200 with its confirmation.
+
+        A first application and an identical retry return the **same** status and body, so the caller can
+        retry after a timeout without any reconciliation (ADR-0005). A refusal leaves the board unchanged.
+        `cell.row` / `cell.col` are deliberately unbounded on the wire: an off-board value is a game rule
+        (422), not a malformed request (AC-10).
+      operationId: submitMove
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MoveSubmission" }
+            example:
+              seq: 3
+              player: X
+              cell: { row: 0, col: 1 }
+      responses:
+        "200":
+          description: Move confirmed, either just applied or the original confirmation of an identical retry
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MoveConfirmation" }
+              examples:
+                inProgress:
+                  summary: Move 3 applied, game continues
+                  value:
+                    gameId: "00000000-0000-4000-8000-0000000000a1"
+                    seq: 3
+                    player: X
+                    cell: { row: 0, col: 1 }
+                    board: [X, X, EMPTY, EMPTY, O, EMPTY, EMPTY, EMPTY, EMPTY]
+                    status: IN_PROGRESS
+                    winner: null
+                    winningLine: null
+                    appliedAt: "2026-01-01T00:00:03Z"
+                won:
+                  summary: Move 5 wins the top row for X (or an identical retry of it, same body)
+                  value:
+                    gameId: "00000000-0000-4000-8000-0000000000a1"
+                    seq: 5
+                    player: X
+                    cell: { row: 0, col: 2 }
+                    board: [X, X, X, EMPTY, O, EMPTY, EMPTY, O, EMPTY]
+                    status: WON
+                    winner: X
+                    winningLine: [{ row: 0, col: 0 }, { row: 0, col: 1 }, { row: 0, col: 2 }]
+                    appliedAt: "2026-01-01T00:00:05Z"
+        "400":
+          description: Malformed request — missing field, wrong type, unknown `player` value, or `seq < 1`
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              example:
+                type: "urn:tictactoe:problem:invalid-request"
+                title: Invalid request
+                status: 400
+                detail: "The move must have a move number of 1 or more, a player and a cell."
+                code: game.invalid_request
+        "404":
+          $ref: "#/components/responses/GameNotFound"
+        "409":
+          description: Each move number is accepted once and in order — a different cell under an applied `seq`, or a gap (`seq > N + 1`)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              example:
+                type: "urn:tictactoe:problem:sequence-conflict"
+                title: Move number conflict
+                status: 409
+                detail: "Each move number is accepted once and in order."
+                code: game.sequence_conflict
+        "422":
+          description: The move breaks a game rule — out of turn, cell occupied, cell off the board, or the game is already over
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              examples:
+                alreadyOver:
+                  value:
+                    type: "urn:tictactoe:problem:game-already-over"
+                    title: Game already over
+                    status: 422
+                    detail: "The game is already over."
+                    code: game.already_over
+                outOfTurn:
+                  value:
+                    type: "urn:tictactoe:problem:out-of-turn"
+                    title: Out of turn
+                    status: 422
+                    detail: "It is not this player's turn: odd move numbers are X, even are O."
+                    code: game.out_of_turn
+                cellOccupied:
+                  value:
+                    type: "urn:tictactoe:problem:cell-occupied"
+                    title: Cell occupied
+                    status: 422
+                    detail: "That cell is already taken."
+                    code: game.cell_occupied
+                cellOffBoard:
+                  value:
+                    type: "urn:tictactoe:problem:cell-off-board"
+                    title: Cell off the board
+                    status: 422
+                    detail: "That cell is outside the 3×3 board."
+                    code: game.cell_off_board
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ───────────────────────────── session-service ─────────────────────────────
+  /api/v1/strategies:
+    servers:
+      - url: http://localhost:8080
+        description: session-service
+    get:
+      tags: [session]
+      summary: List the offered strategies
+      description: The StrategyCatalog allow-list. The page reads it to fill the X and O pickers (SCR-01), so the list exists in one place and matches the list in the `session.unknown_strategy` error (US-01, AC-02).
+      operationId: listStrategies
+      responses:
+        "200":
+          description: The offered strategies
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StrategyCatalog" }
+              example:
+                strategies: [random, rule-based]
+
+  /api/v1/sessions:
+    servers:
+      - url: http://localhost:8080
+        description: session-service
+    post:
+      tags: [session]
+      summary: Create a session
+      description: |
+        Creates a session in state CREATED with a strategy per automated player. The running-session limit
+        (100 sessions that are created or running) is checked and a slot reserved in one atomic step, so a
+        refused create leaves no session (AC-03, Flow 4). Does not start the game: Start calls create, then
+        start (AC-01). Not idempotent. A retried create makes a second independent session, which is
+        harmless (AC-04). There is deliberately no GET on this path: sessions are never listed (AC-16).
+      operationId: createSession
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SessionCreate" }
+            example:
+              strategyX: rule-based
+              strategyO: random
+      responses:
+        "201":
+          description: Session created (state CREATED)
+          headers:
+            Location:
+              description: URL of the new session, `/api/v1/sessions/{sessionId}`
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionDetails" }
+              example:
+                id: "00000000-0000-4000-8000-0000000000b1"
+                strategyX: rule-based
+                strategyO: random
+                state: CREATED
+                gameId: null
+                board: [EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY]
+                gameStatus: IN_PROGRESS
+                winner: null
+                winningLine: null
+                moves: []
+                error: null
+        "400":
+          description: Malformed request — body missing, not JSON, or a strategy field missing
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              example:
+                type: "urn:tictactoe:problem:invalid-request"
+                title: Invalid request
+                status: 400
+                detail: "Both strategyX and strategyO are required."
+                code: session.invalid_request
+        "422":
+          description: A business rule refuses the create — a strategy is not offered (AC-02), or the running-session limit is reached (AC-03). No session is created.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              examples:
+                unknownStrategy:
+                  value:
+                    type: "urn:tictactoe:problem:unknown-strategy"
+                    title: Unknown strategy
+                    status: 422
+                    detail: "That strategy is not offered. Available strategies: random, rule-based."
+                    code: session.unknown_strategy
+                    availableStrategies: [random, rule-based]
+                limitReached:
+                  value:
+                    type: "urn:tictactoe:problem:session-limit-reached"
+                    title: Too many games running
+                    status: 422
+                    detail: "Too many games are running. Try again shortly."
+                    code: session.limit_reached
+
+  /api/v1/sessions/{sessionId}:
+    servers:
+      - url: http://localhost:8080
+        description: session-service
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      tags: [session]
+      summary: Get a session's details
+      description: Strategies, simulation state, the engine game id, board, game status and confirmed moves in order (US-07, AC-15, Flow 8). The game status is the engine's. The simulation state is shown separately and may differ from it for an errored session (AC-12).
+      operationId: getSession
+      responses:
+        "200":
+          description: The session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionDetails" }
+              examples:
+                running:
+                  value:
+                    id: "00000000-0000-4000-8000-0000000000b1"
+                    strategyX: rule-based
+                    strategyO: random
+                    state: RUNNING
+                    gameId: "00000000-0000-4000-8000-0000000000a1"
+                    board: [X, EMPTY, EMPTY, EMPTY, O, EMPTY, EMPTY, EMPTY, EMPTY]
+                    gameStatus: IN_PROGRESS
+                    winner: null
+                    winningLine: null
+                    moves:
+                      - { seq: 1, player: X, cell: { row: 0, col: 0 }, confirmedAt: "2026-01-01T00:00:01Z" }
+                      - { seq: 2, player: O, cell: { row: 1, col: 1 }, confirmedAt: "2026-01-01T00:00:02Z" }
+                    error: null
+                errored:
+                  summary: Errored at Start, engine down (AC-07c). gameStatus stays IN_PROGRESS
+                  value:
+                    id: "00000000-0000-4000-8000-0000000000b2"
+                    strategyX: random
+                    strategyO: random
+                    state: ERRORED
+                    gameId: null
+                    board: [EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY]
+                    gameStatus: IN_PROGRESS
+                    winner: null
+                    winningLine: null
+                    moves: []
+                    error: { kind: ENGINE_UNAVAILABLE, message: "The game engine is unavailable.", rule: null }
+        "404":
+          $ref: "#/components/responses/SessionNotFound"
+
+  /api/v1/sessions/{sessionId}/start:
+    servers:
+      - url: http://localhost:8080
+        description: session-service
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      tags: [session]
+      summary: Start a session's simulation
+      description: |
+        Moves the session from CREATED to RUNNING with a compare-and-set and returns at once, without waiting
+        for the game (AC-01, Start p95 ≤ 300 ms). The game is created and played in the background (ADR-0004).
+        Succeeds even when the engine is down. The session then errors live once the retry budget is spent
+        (AC-07c, Flow 5). A session plays its game once (AC-18). Takes no request body.
+      operationId: startSimulation
+      responses:
+        "202":
+          description: Simulation started (state RUNNING). Follow progress on the event stream
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionDetails" }
+              example:
+                id: "00000000-0000-4000-8000-0000000000b1"
+                strategyX: rule-based
+                strategyO: random
+                state: RUNNING
+                gameId: null
+                board: [EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY]
+                gameStatus: IN_PROGRESS
+                winner: null
+                winningLine: null
+                moves: []
+                error: null
+        "404":
+          $ref: "#/components/responses/SessionNotFound"
+        "409":
+          description: The session is already running, finished or errored. A session plays its game only once, and the existing game is untouched (AC-18)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              example:
+                type: "urn:tictactoe:problem:session-already-started"
+                title: Session already started
+                status: 409
+                detail: "A session plays its game only once."
+                code: session.already_started
+
+  /api/v1/sessions/{sessionId}/events:
+    servers:
+      - url: http://localhost:8080
+        description: session-service
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      tags: [session]
+      summary: Follow a session's live event stream (SSE)
+      description: |
+        Server-sent events (ADR-0006, Critical flow 3). On subscribe the stream first replays the confirmed
+        moves after `Last-Event-ID` (all of them when it is absent, as on a page load), then sends live
+        `move` events. If the session has finished or errored it sends the terminal `finished` / `errored`
+        event and completes. Event names, ids and payloads are specified in `events.md`. The payloads are
+        the `MoveEvent`, `FinishedEvent` and `ErroredEvent` schemas below. An unknown session is refused
+        **before** any stream opens, with the same 404 as every other unknown-session request (AC-16).
+      operationId: streamSessionEvents
+      parameters:
+        - in: header
+          name: Last-Event-ID
+          required: false
+          description: The `id` (= `seq`) of the last `move` event the client received. `EventSource` sends it on reconnect. Absent → replay from move 1
+          schema: { type: integer, minimum: 0, maximum: 9 }
+      responses:
+        "200":
+          description: The event stream (see events.md)
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: SSE frames — `move` (id = seq), `finished`, `errored`, and a heartbeat comment every 15 s
+              example: |
+                id: 1
+                event: move
+                data: {"seq":1,"player":"X","cell":{"row":1,"col":1},"gameStatus":"IN_PROGRESS","confirmedAt":"2026-01-01T00:00:01Z"}
+
+                event: finished
+                data: {"gameStatus":"DRAW","winner":null,"winningLine":null}
+        "404":
+          $ref: "#/components/responses/SessionNotFound"
+
+components:
+  parameters:
+    GameId:
+      in: path
+      name: gameId
+      required: true
+      description: Game id, `UUID.randomUUID()` generated by the engine
+      schema: { type: string, format: uuid }
+    SessionId:
+      in: path
+      name: sessionId
+      required: true
+      description: Session id, `UUID.randomUUID()` generated by the session service. Unguessable, the only way to reach a session (AC-16)
+      schema: { type: string, format: uuid }
+
+  responses:
+    GameNotFound:
+      description: Unknown game (AC-09). The session maps this to "the game engine lost this game"
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: "urn:tictactoe:problem:game-not-found"
+            title: Game not found
+            status: 404
+            detail: "No game with this id exists."
+            code: game.not_found
+    SessionNotFound:
+      description: |
+        Unknown, made-up, mistyped or retention-expired session (AC-16). The body is **byte-identical**
+        for every such id and every operation (details, start, stream). No id is echoed and there is no
+        `instance`, so the response reveals neither whether the session ever existed nor anything about
+        another session.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: "urn:tictactoe:problem:session-not-found"
+            title: Session not found
+            status: 404
+            detail: "This session does not exist or is no longer available."
+            code: session.not_found
+    InternalError:
+      description: Internal engine failure. The session retries it within the retry budget (ADR-0005), like a lost connection or a timeout
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: "about:blank"
+            title: Internal Server Error
+            status: 500
+            code: game.internal_error
+
+  schemas:
+    # ── Error body: RFC 9457 Problem Details + the neutral `code` extension ──
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details (`application/problem+json`). `instance` is never sent (AC-16).
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          description: One stable URI per broken rule. The session stores it as `ErrorReason.rule` on a refusal (AC-07b)
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail:
+          type: string
+          description: Plain-language reason, no stack trace or internal ids. The session repeats it as the `errored` message on a rule refusal
+        code:
+          type: string
+          pattern: "^[a-z_]+\\.[a-z_]+$"
+          description: Machine-stable error code, `module.error_name`
+          enum:
+            - game.invalid_request
+            - game.not_found
+            - game.sequence_conflict
+            - game.already_over
+            - game.out_of_turn
+            - game.cell_occupied
+            - game.cell_off_board
+            - game.internal_error
+            - session.invalid_request
+            - session.unknown_strategy
+            - session.limit_reached
+            - session.not_found
+            - session.already_started
+        availableStrategies:
+          type: array
+          description: Only on `session.unknown_strategy`. The offered strategies (AC-02)
+          items: { $ref: "#/components/schemas/StrategyId" }
+
+    # ── Shared wire shapes (each service owns its own copy — ADR-0002) ──
+    Player:
+      type: string
+      enum: [X, O]
+      description: X moves first. The player of move `seq` is X when `seq` is odd and O when it is even
+    Mark:
+      type: string
+      enum: [X, O, EMPTY]
+    GameStatus:
+      type: string
+      enum: [IN_PROGRESS, WON, DRAW]
+    Cell:
+      type: object
+      description: A cell on the 3×3 board, zero-based. Used in responses, always on the board
+      required: [row, col]
+      additionalProperties: false
+      properties:
+        row: { type: integer, minimum: 0, maximum: 2 }
+        col: { type: integer, minimum: 0, maximum: 2 }
+    CellInput:
+      type: object
+      description: A cell as submitted. Deliberately unbounded, because an off-board value is refused as the game rule `game.cell_off_board` (422), not as a malformed request (AC-10)
+      required: [row, col]
+      additionalProperties: false
+      properties:
+        row: { type: integer }
+        col: { type: integer }
+    Board:
+      type: array
+      description: 9 marks, row-major (index = row × 3 + col)
+      minItems: 9
+      maxItems: 9
+      items: { $ref: "#/components/schemas/Mark" }
+    WinningLine:
+      description: Exactly 3 cells iff the status is WON, otherwise null
+      oneOf:
+        - type: array
+          minItems: 3
+          maxItems: 3
+          items: { $ref: "#/components/schemas/Cell" }
+        - type: "null"
+    Winner:
+      description: The winner iff the status is WON, otherwise null
+      oneOf:
+        - $ref: "#/components/schemas/Player"
+        - type: "null"
+
+    # ── engine-service ──
+    MoveSubmission:
+      type: object
+      required: [seq, player, cell]
+      additionalProperties: false
+      properties:
+        seq:
+          type: integer
+          minimum: 1
+          description: Move number, from 1 with no gaps. Values above N + 1 are refused by the sequence rule (409), not by the schema
+        player: { $ref: "#/components/schemas/Player" }
+        cell: { $ref: "#/components/schemas/CellInput" }
+    MoveConfirmation:
+      type: object
+      description: The engine's success response for a move. Stored once and replayed verbatim on an identical retry (ADR-0003)
+      required: [gameId, seq, player, cell, board, status, winner, winningLine, appliedAt]
+      additionalProperties: false
+      properties:
+        gameId: { type: string, format: uuid }
+        seq: { type: integer, minimum: 1, maximum: 9 }
+        player: { $ref: "#/components/schemas/Player" }
+        cell: { $ref: "#/components/schemas/Cell" }
+        board: { $ref: "#/components/schemas/Board" }
+        status: { $ref: "#/components/schemas/GameStatus" }
+        winner: { $ref: "#/components/schemas/Winner" }
+        winningLine: { $ref: "#/components/schemas/WinningLine" }
+        appliedAt: { type: string, format: date-time }
+    AppliedMove:
+      type: object
+      required: [seq, player, cell]
+      additionalProperties: false
+      properties:
+        seq: { type: integer, minimum: 1, maximum: 9 }
+        player: { $ref: "#/components/schemas/Player" }
+        cell: { $ref: "#/components/schemas/Cell" }
+    Game:
+      type: object
+      description: The engine's view of a game. Board, status and outcome come from the last applied move's confirmation
+      required: [id, board, status, winner, winningLine, moves]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        board: { $ref: "#/components/schemas/Board" }
+        status: { $ref: "#/components/schemas/GameStatus" }
+        winner: { $ref: "#/components/schemas/Winner" }
+        winningLine: { $ref: "#/components/schemas/WinningLine" }
+        moves:
+          type: array
+          description: Applied moves in order, entry i has seq i + 1
+          maxItems: 9
+          items: { $ref: "#/components/schemas/AppliedMove" }
+
+    # ── session-service ──
+    StrategyId:
+      type: string
+      description: A StrategyCatalog key. Offered today — `random`, `rule-based`
+      examples: [random, rule-based]
+    StrategyCatalog:
+      type: object
+      required: [strategies]
+      additionalProperties: false
+      properties:
+        strategies:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/StrategyId" }
+    SessionCreate:
+      type: object
+      description: The strategy fields are free strings on purpose. A value outside the catalog is the business error `session.unknown_strategy` (422, with the offered list), not a schema violation (AC-02)
+      required: [strategyX, strategyO]
+      additionalProperties: false
+      properties:
+        strategyX: { $ref: "#/components/schemas/StrategyId" }
+        strategyO: { $ref: "#/components/schemas/StrategyId" }
+    SimulationState:
+      type: string
+      enum: [CREATED, RUNNING, FINISHED, ERRORED]
+      description: The session's own lifecycle, CREATED → RUNNING → FINISHED | ERRORED. Not the game status
+    ConfirmedMove:
+      type: object
+      required: [seq, player, cell, confirmedAt]
+      additionalProperties: false
+      properties:
+        seq: { type: integer, minimum: 1, maximum: 9 }
+        player: { $ref: "#/components/schemas/Player" }
+        cell: { $ref: "#/components/schemas/Cell" }
+        confirmedAt:
+          type: string
+          format: date-time
+          description: When the session received the engine's confirmation. Used to measure live delay
+    SessionError:
+      type: object
+      description: Why a session errored. Repeated unchanged on reconnect (AC-06)
+      required: [kind, message, rule]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [ENGINE_UNAVAILABLE, GAME_LOST, RULE_REFUSED]
+          description: Retry budget spent (AC-07, AC-07c) / engine 404 (AC-09) / engine 409 or 422 (AC-07b)
+        message:
+          type: string
+          description: |
+            Plain language. ENGINE_UNAVAILABLE → "The game engine is unavailable."; GAME_LOST → "The game
+            engine lost this game."; RULE_REFUSED → the engine Problem's `detail`
+        rule:
+          type: [string, "null"]
+          format: uri-reference
+          description: The engine Problem `type` of the broken rule iff kind is RULE_REFUSED, otherwise null
+    SessionDetails:
+      type: object
+      required: [id, strategyX, strategyO, state, gameId, board, gameStatus, winner, winningLine, moves, error]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        strategyX: { $ref: "#/components/schemas/StrategyId" }
+        strategyO: { $ref: "#/components/schemas/StrategyId" }
+        state: { $ref: "#/components/schemas/SimulationState" }
+        gameId:
+          type: [string, "null"]
+          format: uuid
+          description: The engine game id. Null until the engine game exists, and may stay null for a session errored at Start (AC-07c)
+        board: { $ref: "#/components/schemas/Board" }
+        gameStatus: { $ref: "#/components/schemas/GameStatus" }
+        winner: { $ref: "#/components/schemas/Winner" }
+        winningLine: { $ref: "#/components/schemas/WinningLine" }
+        moves:
+          type: array
+          description: Confirmed moves in order, entry i has seq i + 1
+          maxItems: 9
+          items: { $ref: "#/components/schemas/ConfirmedMove" }
+        error:
+          description: Set iff state is ERRORED
+          oneOf:
+            - $ref: "#/components/schemas/SessionError"
+            - type: "null"
+
+    # ── SSE event payloads (the `data:` JSON of each event — events.md) ──
+    MoveEvent:
+      type: object
+      description: "`event: move`, `id: <seq>` — one per confirmed move"
+      required: [seq, player, cell, gameStatus, confirmedAt]
+      additionalProperties: false
+      properties:
+        seq: { type: integer, minimum: 1, maximum: 9 }
+        player: { $ref: "#/components/schemas/Player" }
+        cell: { $ref: "#/components/schemas/Cell" }
+        gameStatus: { $ref: "#/components/schemas/GameStatus" }
+        confirmedAt: { type: string, format: date-time }
+    FinishedEvent:
+      type: object
+      description: "`event: finished`, no id — the engine declared a win or a draw. Terminal"
+      required: [gameStatus, winner, winningLine]
+      additionalProperties: false
+      properties:
+        gameStatus:
+          type: string
+          enum: [WON, DRAW]
+        winner: { $ref: "#/components/schemas/Winner" }
+        winningLine: { $ref: "#/components/schemas/WinningLine" }
+    ErroredEvent:
+      description: "`event: errored`, no id — the session ended as errored. Terminal"
+      $ref: "#/components/schemas/SessionError"
