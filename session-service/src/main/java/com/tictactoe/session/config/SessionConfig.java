@@ -1,0 +1,124 @@
+package com.tictactoe.session.config;
+
+import com.tictactoe.session.adapters.out.engine.EngineClient;
+import com.tictactoe.session.adapters.out.memory.InMemorySessionRepository;
+import com.tictactoe.session.app.CreateSession;
+import com.tictactoe.session.app.EnginePort;
+import com.tictactoe.session.app.GetSession;
+import com.tictactoe.session.app.Pacer;
+import com.tictactoe.session.app.SessionFeed;
+import com.tictactoe.session.app.SessionRepository;
+import com.tictactoe.session.app.SimulationRunner;
+import com.tictactoe.session.app.StartSimulation;
+import com.tictactoe.session.domain.RetryBudget;
+import com.tictactoe.session.domain.strategy.StrategyCatalog;
+import java.time.Clock;
+import java.util.Random;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.client.RestClient;
+
+/** Wires the session service. Plain classes, constructor injection only. */
+@Configuration
+public class SessionConfig {
+
+  @Bean
+  Clock clock() {
+    return Clock.systemUTC();
+  }
+
+  @Bean
+  Random random() {
+    return new Random();
+  }
+
+  @Bean
+  Pacer pacer() {
+    return Thread::sleep;
+  }
+
+  /** One virtual thread per simulation (ADR-0004). Interrupted on shutdown, so it never hangs. */
+  @Bean(destroyMethod = "shutdownNow")
+  ExecutorService simulationExecutor() {
+    return Executors.newVirtualThreadPerTaskExecutor();
+  }
+
+  @Bean
+  EnginePort engineClient(
+      ObjectProvider<RestClient.Builder> builder,
+      EngineProperties engine,
+      SimulationProperties simulation) {
+    return new EngineClient(
+        builder.getIfAvailable(RestClient::builder),
+        engine.baseUrl(),
+        simulation.connectTimeout(),
+        simulation.readTimeout());
+  }
+
+  @Bean
+  StrategyCatalog strategyCatalog(Random random) {
+    return new StrategyCatalog(random);
+  }
+
+  @Bean
+  InMemorySessionRepository sessionRepository() {
+    return new InMemorySessionRepository();
+  }
+
+  @Bean
+  SessionFeed sessionFeed() {
+    return new SessionFeed();
+  }
+
+  @Bean
+  SimulationRunner simulationRunner(
+      SessionRepository sessions,
+      SessionFeed feed,
+      EnginePort engine,
+      StrategyCatalog catalog,
+      Pacer pacer,
+      Clock clock,
+      ExecutorService simulationExecutor,
+      Random random,
+      SimulationProperties simulation) {
+    return new SimulationRunner(
+        sessions,
+        feed,
+        engine,
+        catalog,
+        pacer,
+        clock,
+        simulationExecutor,
+        simulation.pace(),
+        () ->
+            new RetryBudget(
+                clock,
+                random,
+                simulation.retryBudget(),
+                simulation.initialBackoff(),
+                simulation.maxBackoff()));
+  }
+
+  @Bean
+  CreateSession createSession(
+      StrategyCatalog catalog,
+      SessionRepository sessions,
+      Clock clock,
+      SimulationProperties simulation) {
+    return new CreateSession(catalog, sessions, clock, simulation.sessionLimit());
+  }
+
+  @Bean
+  StartSimulation startSimulation(
+      SessionRepository sessions, SimulationRunner runner, Clock clock) {
+    return new StartSimulation(sessions, runner, clock);
+  }
+
+  @Bean
+  GetSession getSession(SessionRepository sessions) {
+    return new GetSession(sessions);
+  }
+}

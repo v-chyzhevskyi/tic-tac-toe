@@ -8,6 +8,16 @@ server:
   port: ${PORT:8080}
 engine:
   base-url: ${ENGINE_BASE_URL:http://localhost:8081}
+# Every value is documented once, on SimulationProperties. These are the defaults.
+simulation:
+  pace: 1s
+  retry-budget: 5s
+  initial-backoff: 100ms
+  max-backoff: 1s
+  connect-timeout: 500ms
+  read-timeout: 1s
+  session-limit: 100
+  heartbeat: 15s
 management:
   endpoints:
     web:

@@ -16,7 +16,7 @@
 | T09 | Build the SessionFeed: replay-then-live fan-out under a per-session lock | app | candidate (take-home author) | M | T04 | done |
 | T10 | Run each session's game on a virtual thread: create, choose, submit, record, pace | app | candidate (take-home author) | M | T05, T07, T08, T09 | done |
 | T11 | End a session honestly on engine failure: bounded retry, refusals, lost game | app | candidate (take-home author) | M | T06, T10 | done |
-| T12 | Wire the session service: SimulationProperties, Clock, Random, Pacer and the virtual-thread executor | wiring | candidate (take-home author) | S | T11 | todo |
+| T12 | Wire the session service: SimulationProperties, Clock, Random, Pacer and the virtual-thread executor | wiring | candidate (take-home author) | S | T11 | done |
 | T13 | Serve the session REST API: strategies, create, start and details | ports | candidate (take-home author) | M | T12 | todo |
 | T14 | Stream a session's moves over SSE with Last-Event-ID replay | ports | candidate (take-home author) | M | T13 | todo |
 | T15 | Sweep expired sessions and games on offset retention timers in both services | app | candidate (take-home author) | M | T02, T12 | todo |
