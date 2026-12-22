@@ -55,6 +55,7 @@ final class StubEngine implements ResponseDefinitionTransformerV2 {
   volatile int outageAtSeq;
   volatile Duration outageLength = Duration.ZERO;
   volatile Instant outageUntil = Instant.MIN;
+  volatile boolean outageHangs;
   volatile int refuseAtSeq;
   volatile int refuseStatus;
   volatile int loseConfirmationOfSeq;
@@ -68,6 +69,7 @@ final class StubEngine implements ResponseDefinitionTransformerV2 {
     outageAtSeq = 0;
     outageLength = Duration.ZERO;
     outageUntil = Instant.MIN;
+    outageHangs = false;
     refuseAtSeq = 0;
     loseConfirmationOfSeq = 0;
     lostGameAtSeq = 0;
@@ -110,7 +112,7 @@ final class StubEngine implements ResponseDefinitionTransformerV2 {
     }
     if (now.isBefore(outageUntil)) {
       calls.add(new Call(gameId, seq, row, col, now, true));
-      return unavailable(calls.size());
+      return outageHangs ? hanging() : unavailable(calls.size());
     }
     calls.add(new Call(gameId, seq, row, col, now, false));
     if (seq == lostGameAtSeq) {
@@ -201,6 +203,14 @@ final class StubEngine implements ResponseDefinitionTransformerV2 {
             .withFault(Fault.CONNECTION_RESET_BY_PEER)
             .build()
         : json(503, "");
+  }
+
+  /** An engine that stops answering: the reply comes after the client's 1 s read timeout. */
+  private static ResponseDefinition hanging() {
+    return ResponseDefinitionBuilder.responseDefinition()
+        .withStatus(503)
+        .withFixedDelay(1500)
+        .build();
   }
 
   private static ResponseDefinition problem(int status, String slug, String detail, String code) {

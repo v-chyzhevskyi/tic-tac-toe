@@ -52,6 +52,45 @@ class EngineFailureSliceTest extends SliceTestSupport {
   }
 
   @Test
+  void aHangingEngineForUnderFiveSecondsIsAbsorbedByTheFinalAttemptAtTheDeadline()
+      throws Exception {
+    STUB.outageAtSeq = 2;
+    STUB.outageLength = Duration.ofMillis(4500);
+    STUB.outageHangs = true;
+
+    Followed followed = play("rule-based", "rule-based", GAME);
+
+    assertThat(followed.terminal().name()).isEqualTo("finished");
+    assertThat(followed.moveSeqs()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9);
+    List<StubEngine.Call> seq2 = STUB.callsFor(gameOf(followed), 2);
+    Instant firstFailure = seq2.getFirst().at();
+    assertThat(seq2.getFirst().failed()).isTrue();
+    assertThat(seq2.getLast().failed()).isFalse();
+    assertThat(seq2).allMatch(c -> !c.at().isAfter(firstFailure.plusMillis(5100)));
+    assertOnlyConfirmedMovesWereStreamed(followed);
+  }
+
+  @Test
+  void aHangingEngineForSevenSecondsErrorsTheSessionWithinTenSeconds() throws Exception {
+    STUB.outageAtSeq = 3;
+    STUB.outageLength = Duration.ofSeconds(7);
+    STUB.outageHangs = true;
+
+    Followed followed = play("rule-based", "rule-based", GAME);
+
+    Event errored = followed.terminal();
+    assertThat(errored.name()).isEqualTo("errored");
+    assertThat(errored.data().get("kind").asString()).isEqualTo("ENGINE_UNAVAILABLE");
+    Instant firstFailure = STUB.callsFor(gameOf(followed), 3).getFirst().at();
+    assertThat(Duration.between(firstFailure, errored.receivedAt()))
+        .isLessThanOrEqualTo(Duration.ofSeconds(10));
+    assertThat(STUB.callsFor(gameOf(followed), 3))
+        .allMatch(c -> !c.at().isAfter(firstFailure.plusMillis(5100)));
+    assertThat(followed.moveSeqs()).containsExactly(1, 2);
+    assertOnlyConfirmedMovesWereStreamed(followed);
+  }
+
+  @Test
   void aSevenSecondOutageErrorsTheSessionWithinTenSecondsOfTheFirstFailure() throws Exception {
     STUB.outageAtSeq = 3;
     STUB.outageLength = Duration.ofSeconds(7);

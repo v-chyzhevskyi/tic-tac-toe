@@ -15,11 +15,22 @@ class RetryBudgetTest {
   private static final Duration BUDGET = Duration.ofSeconds(5);
   private static final Duration INITIAL = Duration.ofMillis(100);
   private static final Duration MAX = Duration.ofSeconds(1);
+  private static final Duration MAX_ATTEMPT = Duration.ofMillis(1500);
 
   private final MutableClock clock = MutableClock.at("2026-01-01T00:00:00Z");
 
   private RetryBudget budget(Random random) {
-    return new RetryBudget(clock, random, BUDGET, INITIAL, MAX);
+    return new RetryBudget(clock, random, BUDGET, INITIAL, MAX, MAX_ATTEMPT);
+  }
+
+  /** A Random whose jitter is always zero: retries follow failures at once. */
+  private static Random noJitter() {
+    return new Random() {
+      @Override
+      public long nextLong(long bound) {
+        return 0;
+      }
+    };
   }
 
   /** A Random whose jitter always picks the whole step, to see the step itself. */
@@ -81,6 +92,27 @@ class RetryBudgetTest {
       Instant attempt = clock.instant();
       attemptStarts.add(attempt);
       clock.advance(Duration.ofMillis(5)); // the attempt fails after a short while
+      wait = budget.onFailure(attempt);
+    }
+
+    assertThat(attemptStarts.getLast()).isEqualTo(deadline);
+    assertThat(attemptStarts).allMatch(t -> !t.isAfter(deadline));
+  }
+
+  @Test
+  void attemptsThatEachRunTheirFullTimeNeverStraddleTheDeadline() {
+    RetryBudget budget = budget(noJitter());
+    Instant first = clock.instant();
+    Instant deadline = first.plus(BUDGET);
+    List<Instant> attemptStarts = new ArrayList<>(List.of(first));
+
+    clock.advance(MAX_ATTEMPT); // every attempt times out after the longest an attempt can take
+    Optional<Duration> wait = budget.onFailure(first);
+    while (wait.isPresent()) {
+      clock.advance(wait.get());
+      Instant attempt = clock.instant();
+      attemptStarts.add(attempt);
+      clock.advance(MAX_ATTEMPT);
       wait = budget.onFailure(attempt);
     }
 

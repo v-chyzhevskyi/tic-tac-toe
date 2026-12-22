@@ -102,7 +102,8 @@ public class SessionConfig {
                 random,
                 simulation.retryBudget(),
                 simulation.initialBackoff(),
-                simulation.maxBackoff()));
+                simulation.maxBackoff(),
+                simulation.connectTimeout().plus(simulation.readTimeout())));
   }
 
   @Bean

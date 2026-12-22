@@ -52,7 +52,8 @@ class SimulationRunnerTest {
                   new Random(5),
                   Duration.ofSeconds(5),
                   Duration.ofMillis(100),
-                  Duration.ofSeconds(1)));
+                  Duration.ofSeconds(1),
+                  Duration.ofMillis(1500)));
   final CreateSession createSession =
       new CreateSession(new StrategyCatalog(new Random(1)), repository, clock, 100);
   final StartSimulation startSimulation = new StartSimulation(repository, runner, clock);
