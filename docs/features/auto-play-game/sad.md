@@ -379,22 +379,28 @@ Each §1 goal expanded into testable scenarios. Every number is quoted verbatim 
 
 ## 11. Risks and technical debt
 
-<!-- 🎯 Why: ⭐ collects EVERYTHING that can break — not only the technical. Without §11 risks get
-     discussed at standups and lost; debt lives only in the head of whoever accepted it.
-     📋 Write: a risk/debt table — severity — mitigation — owner. Accepted debt in its own block.
-     📌 The first risk is often a product risk, not a technical one. That's normal. -->
-
-<!-- Severity literals: Low / Medium / High for regular risks; "Open question" for rows created by
-     a Save-as-OQ resolution during the Socratic walk (see references/socratic.md). -->
+<!-- Severity literals: Low / Medium / High for regular risks; "Open question" for rows created by a Save-as-OQ resolution or carried from spec §8. -->
 
 | Risk / debt | Severity | Mitigation | Owner |
 |---|---|---|---|
-| <e.g. Worker lag may reach hours during a downstream outage> | Medium | <alert >10 min, on-call playbook, retry backoff> | <DevOps> |
-| <e.g. No event-schema versioning in v1> | Medium | <ADR-NNNN planned for v2, tolerate unknown fields> | <Backend> |
-| Open architectural decision: <decision-headline> | Open question | Resolve before <stage trigger or YYYY-MM-DD>; <inline rationale from the Save-as-OQ> | <owner> |
+| Contract drift between the two services: no shared code (project ADR-0002), so the compiler cannot catch a changed field or status code on the session's copy of the engine DTOs | Medium | Session slice tests pin the engine contract through WireMock. The `system-tests` full game across both real jars is mandatory in CI. The `api` stage writes one contract both sides are checked against | candidate (take-home author) |
+| The game page's rendering logic is JS, outside JUnit, so a broken board or status could pass every backend test | Medium | `plan-tests` adds an end-to-end-through-UI tier for the web-frontend surface (ADR-0001). It must pick a tool that keeps "1 test command, ≤ 3 min, no container runtime" (spec §6), or justify a separate opt-in run | candidate (take-home author) |
+| `docker-compose.yml` publishes the engine (`8081:8081`), which contradicts spec §6.1 (brownfield gotcha from the scaffold) | Medium | A `tasks` item switches the engine to `expose: 8081` (§7). A CI step on the Docker path checks that only 8080 is published | candidate (take-home author) |
+| In the local `./run.sh` run the engine port is directly reachable, so a move can bypass the session | Low | Accepted (spec §6.1). The move-number rules refuse it or the session ends as errored, never a silently corrupted board (ADR-0003, ADR-0005). The README documents it | candidate (take-home author) |
+| The rule-based strategy repeats the "three in a row" line check in the session, which could drift from the engine's rules | Low | The session uses it only to *choose* a cell. Every outcome comes from the engine's confirmation (§5, AC-12). Strategy unit tests cover win / block / centre / corner / any | candidate (take-home author) |
+| An engine outage that ends inside the final backoff step (≤ 1 s before the 5 s deadline) can still end the session as errored | Low | Documented in ADR-0005. Slice tests use outages clearly inside (≈ 3 s) and outside (≈ 7 s) the budget. Lowering the backoff cap is a one-line config change | candidate (take-home author) |
+| A create-game call that times out after the engine created the game leaves an orphan game | Low | The engine's retention sweep removes it 25 min after its creation (ADR-0007). It is never visible through any session | candidate (take-home author) |
+| The "engine TTL ≥ session TTL + 5 min" retention invariant spans two configuration files | Low | Documented in ADR-0007 and next to both properties. R-1 slice tests pin both values | candidate (take-home author) |
+| SSE sends happen under the session lock, so a slow subscriber delays that session's publishing | Low | At most 9 small events per game. A failed send drops only that emitter (ADR-0006, §8). The live-delay p95 is measured in the system test | candidate (take-home author) |
+| Live delay p95 from one game's ≤ 9 samples is statistically weak | Low | `plan-tests` aggregates samples across several system-test games, or asserts the stricter "every move ≤ 500 ms" | candidate (take-home author) |
+| `docs/architecture-map.md` is still in `greenfield-bootstrap` mode and reflects a pre-scaffold commit | Low | Re-run `/sdd:survey` after the first tasks land, so later features cite real precedents | candidate (take-home author) |
+| Open question (spec §8 OQ-1): the submission deadline, and so the time available for polish | Open question | Resolve before `tasks`. The working assumption of about one week sets how much optional polish (README depth, UI styling) the task breakdown includes | candidate (take-home author) |
 
 **Accepted debt (acceptable in v1, plan to fix later):**
-- <e.g. the entity is immutable / unversioned — OK for v1, may need audit versioning in v2>
+- No durability: a restart of either service loses every session and game. Single instance per service (project ADR-0003). The README describes the persistence and recovery strategy that would replace it.
+- No metrics backend, tracing or alerting. Logs plus Actuator health only (§7).
+- No authentication. Unguessable session ids are the only protection, which is enough for a local demo (spec §6.1). Revisit if the system is ever exposed publicly.
+- Two rule-based players always draw. The game is deterministic, which is acceptable for a demo and convenient for tests.
 
 ## 12. Glossary
 
