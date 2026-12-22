@@ -329,29 +329,53 @@ ADR files live under `docs/features/auto-play-game/adr/NNNN-<title>.md`. Project
 
 ## 10. Quality requirements
 
-<!-- 🎯 Why: the QUALITY TREE — take a goal from §1 and break it into concrete leaves: tests,
-     metrics, configs, drills. ⭐ Without §10, §1 is a manifesto. With §10 each declaration maps
-     to something PROVABLE.
-     📋 Write: per §1 goal — When / Then / How-verify. Numbers from spec §6 NFR VERBATIM (don't
-     round ≤250ms to ≤300ms — that's a critic F6 hit).
-     📌 e.g. «p95 ≤ 500 ms on a block update, verified by a 100 req/s load test». -->
+Each §1 goal expanded into testable scenarios. Every number is quoted verbatim from spec §6, and every "How verify" names a concrete test in the tier the repo convention gives it (unit = plain JUnit, slice = `@SpringBootTest(RANDOM_PORT)` with a WireMock engine, system = `system-tests/` with both real jars).
 
-Each top-3 goal from §1 expanded into a full scenario:
+**QG-1. Integrity: one owner of game state**
+- **When:** a move is applied by the engine but its confirmation is lost to a timeout and the session retries it; two submissions of move N+1 arrive at the same time; 20 sessions run in parallel.
+- **Then:** "0 duplicate marks; 0 divergence between the session's move log and the engine's board for created, running and finished sessions, incl. retry-after-timeout and concurrent submissions; an errored session may trail the engine by at most one unconfirmed move", and "0 cross-session move mixing with 20 parallel sessions" (spec §6 Integrity, Concurrency).
+- **How verify:**
+  - Engine unit tests: one per ordered check of ADR-0003 (AC-10, AC-11, AC-13, AC-14), including the retry of the game-winning move.
+  - Engine unit test: two threads submit `N+1` at once, identical and different (AC-14b).
+  - Session slice test: the WireMock engine answers the first submit after the read timeout and the retry with the original confirmation. The session records the move exactly once (AC-13).
+  - Session slice test: 20 sessions in parallel.
+  - System test: after each game, the session's details and the engine's game view show the same board and status (AC-15).
 
-**QG-1. <quality attribute>**
-- **When:** <trigger condition>
-- **Then:** <expected behaviour with numbers from spec §6 NFR>
-- **How verify:** <test / chaos drill / load test / metric>
+**QG-2. Honest, bounded failure**
+- **When:** the engine has no connection, does not answer within the call timeout, or fails internally during a move; or it refuses a move; or it no longer knows the game.
+- **Then:** "retry budget = 5 s per move, reset after each confirmed move … engine outage ≤ 5 s per move → game continues; longer → session errored ≤ 10 s after the first failed attempt; a rule refusal by the engine is never retried" (spec §6 Retry tolerance). The viewer sees the reason live, the board stays at the last confirmed move, and no move is made up (AC-07, AC-07b, AC-07c, AC-08, AC-09).
+- **How verify:** session slice tests "against a stubbed engine with injected delay/outage":
+  - an outage of ≈ 3 s → the game finishes and no `errored` event is sent;
+  - an outage of ≈ 7 s → `errored` "the game engine is unavailable" arrives ≤ 10 s after the first failed attempt;
+  - an engine down from the start → the session is created and running, then errors (AC-07c);
+  - a 409 or 422 → exactly one engine call for that `seq`, and `errored` names the rule;
+  - a 404 → "the game engine lost this game".
+  
+  Every case asserts that no `move` event exists for an unconfirmed `seq`. `RetryBudget` unit tests with a fake `Clock` check the deadline, backoff and reset.
 
-**QG-2. <quality attribute>**
-- **When:** <trigger>
-- **Then:** <expected>
-- **How verify:** <how>
+**QG-3. Live, recoverable watching**
+- **When:** a demo viewer follows a running session, or reloads or reconnects mid-game or after it ended.
+- **Then:**
+  - "Live delay p95 (engine confirmation → shown to a following viewer) ≤ 500 ms";
+  - "Start responsiveness p95 (session created, not waiting for the game) ≤ 300 ms";
+  - "≤ 15 s from Start to result (≤ 9 moves) at the default pace of ≈ 1 s per move", with the first confirmed move within 2 seconds (AC-01);
+  - after a reconnect the board shows confirmed moves 1 to N "in order with no gaps or duplicates", then continues live, or shows the final or errored state with no further updates (AC-06).
+- **How verify:**
+  - System test: subscribes to the stream, computes receipt time − `confirmedAt` for every `move` event and asserts p95 ≤ 500 ms. It also asserts elapsed time per game ≤ 15 s and the first move ≤ 2 s.
+  - Session slice test: timing assertion on Start, p95 ≤ 300 ms.
+  - `SessionFeed` unit test: publishes moves while subscribers join at random points (many interleavings). Every subscriber sees 1..N exactly once.
+  - Session slice test: reconnects with `Last-Event-ID` for running, finished and errored sessions.
 
-**QG-3. <quality attribute>**
-- **When:** <trigger>
-- **Then:** <expected>
-- **How verify:** <how>
+**QG-4. One-sitting reviewability**
+- **When:** a hiring reviewer starts from a clean checkout with only the README's prerequisites.
+- **Then:** "1 start command, 1 test command; full test suite ≤ 3 min on a developer laptop; no container runtime required" (spec §6 Reviewer setup), and Start plays a game to its result (AC-19).
+- **How verify:** the CI job's duration for `./gradlew build` (which runs all tiers) on a runner without Docker in use; the README; KPI "first-run success" (spec §7) checked once by a second person before submission.
+
+**Supporting scenarios (spec §6 rows not covered above):**
+
+- **R-1. Retention.** *When* a session finishes or errors, or is created and never started. *Then* "finished/errored sessions and their engine games viewable ≥ 15 min after finishing and removed ≤ 30 min after finishing; an engine game is kept at least as long as its session; a created session whose simulation is never started is removed after 15 min" (ADR-0007). *How verify:* "slice tests with a controlled clock in both services". Advance a fake `Clock` and trigger the sweep: the session is present at 15 min and gone by 21 min, a never-started session is gone after 15 min, and the engine game is present at 21 min and gone by 26 min after its last activity.
+- **R-2. Running-session limit.** *When* 100 sessions are created or running and another Start arrives, including simultaneous Starts. *Then* "≤ 100 sessions that are created or running (this is the running-session limit; the 101st Start is refused)" with the AC-03 message. *How verify:* a session slice "limit test" that fills 100 slots, fires concurrent Starts and asserts exactly 100 accepted.
+- **R-3. Durability.** "none — a restart loses all sessions and games (accepted: in-memory state)". *How verify:* stated in the README (project ADR-0003).
 
 ## 11. Risks and technical debt
 
