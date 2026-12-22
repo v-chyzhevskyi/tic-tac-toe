@@ -66,37 +66,33 @@ When goals conflict, the lower number wins. For example, a move is shown late ra
 
 ## 3. Context and scope
 
-<!-- 🎯 Why: draws the SYSTEM BOUNDARY — who talks to it from outside, where the trust zone ends.
-     Without §3, §5 and §8 (authorization) blur — unclear what's «inside» vs «outside».
-     📋 Write: 2–3 sentences of business context + an external-systems table + a C4Context block.
-     📌 «External: none (deliberate, no third-party in v1)» is itself a decision worth stating.
-     Trust boundary — the line past which you don't trust data without checking it.
-     Never N/A — greenfield still draws the planned actors + external systems. -->
+A demo viewer opens one game page, picks a strategy for each automated player, presses Start and watches a whole game play out move by move. A hiring reviewer runs the system once from a clean checkout, reads the code and tests, and checks over HTTP that a session's details and the engine's view of its game agree (US-07). The system boundary is the two services together, `engine-service` and `session-service`, plus the page that `session-service` serves. Nothing outside that boundary is called.
 
-<Business context in 2–3 sentences. What the system does for whom.>
-
-<!-- brownfield: <one-line scan summary> (or «N/A — greenfield repo» if no source existed) -->
+<!-- brownfield: scaffold skeleton only — empty domain/app/adapters/config packages in both services, smoke tests, run.sh, docker-compose.yml, CI; matches docs/architecture-map.md (greenfield-bootstrap) -->
 
 **External systems (in / out):**
 
 | Actor or system | Type | Interaction |
 |---|---|---|
-| <author role> | Person | <what they do> |
-| <external service> | System (internal/external) | <interaction> |
-| <identity provider> | System (external) | <provides auth tokens> |
+| demo viewer | Person | Opens the game page in a desktop browser, picks strategies, presses Start, watches live. Never places a move |
+| hiring reviewer | Person | Runs `./run.sh` and `./gradlew test`. Fetches session details from the session service and the game's state from the engine over HTTP |
+| External systems | none (deliberate) | No third-party services, identity provider, database, broker or gateway in v1 (spec §3, project ADR-0003). The engine URL is static configuration |
 
-**C4 Context (L1):** <!-- syntax → references/c4-mermaid-syntax.md. Real names, no <placeholder> stubs. -->
+**Trust boundary.** The deployment boundary contains both services. In the containerised run only the session service is published, so the page and the reviewer reach the engine only through it. In the local `./run.sh` run the engine port is also directly reachable. This is an accepted limitation (spec §6.1): a move sent straight to the engine is refused by the move-number rules or ends the session as errored. It never silently corrupts a board.
+
+**C4 Context (L1):**
 
 ```mermaid
 C4Context
-    title <feature> — System Context
+    title auto-play-game - System Context
 
-    Person(actor, "<Actor role>", "<intent>")
-    System(app, "<Our system>", "<one-sentence description>")
-    System_Ext(ext, "<External system>", "<one-sentence description>")
+    Person(viewer, "demo viewer", "Picks a strategy per automated player, presses Start, watches the game live")
+    Person(reviewer, "hiring reviewer", "Runs the system once, reads code and tests, inspects session and game state")
 
-    Rel(actor, app, "<interaction>", "<protocol>")
-    Rel(app, ext, "<interaction>", "<protocol>")
+    System(ttt, "Distributed Tic Tac Toe", "Two services play a game automatically; a single page shows confirmed moves live")
+
+    Rel(viewer, ttt, "Starts a session and watches it", "Browser, HTTP + server-sent events")
+    Rel(reviewer, ttt, "Runs, tests, inspects session details and engine game state", "Shell, HTTP/JSON")
 ```
 
 ## 4. Solution strategy
