@@ -12,15 +12,34 @@
       --cell-bg: #ffffff;
       --cell-border: #d1d5db;
       --accent: #2563eb;
+      --win-bg: #dcfce7;
+      --win-border: #16a34a;
+      --error-bg: #fef2f2;
+      --error-border: #dc2626;
+      --info-bg: #eff6ff;
+      --info-border: #2563eb;
       --cell-size: 96px;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center;
-      gap: 1.5rem; padding: 3rem 1rem; background: var(--bg); color: var(--fg);
+      gap: 1.25rem; padding: 3rem 1rem; background: var(--bg); color: var(--fg);
       font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
     }
     h1 { margin: 0; font-size: 1.5rem; }
+    [hidden] { display: none !important; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.75rem; }
+    .picker { display: flex; align-items: center; gap: 0.4rem; }
+    select { font-size: 1rem; padding: 0.35rem 0.5rem; border-radius: 6px; border: 1px solid var(--cell-border); }
+    button {
+      padding: 0.6rem 1.4rem; font-size: 1rem; border: 0; border-radius: 6px;
+      background: var(--accent); color: #fff; cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .notice { max-width: 28rem; padding: 0.75rem 1rem; border-radius: 6px; border-left: 4px solid; }
+    .notice--error { background: var(--error-bg); border-color: var(--error-border); }
+    .notice--info { background: var(--info-bg); border-color: var(--info-border); }
+    .game { display: flex; flex-wrap: wrap; gap: 2rem; align-items: flex-start; justify-content: center; }
     .board {
       display: grid; grid-template-columns: repeat(3, var(--cell-size));
       grid-template-rows: repeat(3, var(--cell-size)); gap: 6px;
@@ -28,23 +47,169 @@
     .cell {
       display: flex; align-items: center; justify-content: center; font-size: 3rem; font-weight: 700;
       background: var(--cell-bg); border: 1px solid var(--cell-border); border-radius: 8px;
+      user-select: none;
     }
-    button {
-      padding: 0.6rem 1.4rem; font-size: 1rem; border: 0; border-radius: 6px;
-      background: var(--accent); color: #fff; cursor: pointer;
-    }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    #status { color: var(--muted); min-height: 1.5em; }
+    .cell--win { background: var(--win-bg); border: 2px solid var(--win-border); }
+    .moves h2 { margin: 0 0 0.5rem; font-size: 1rem; }
+    .moves ol { margin: 0; padding: 0; list-style: none; min-width: 12rem; }
+    .moves li { padding: 0.1rem 0; font-variant-numeric: tabular-nums; }
+    .moves li.placeholder { color: var(--muted); }
+    .status { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; }
+    .status-line { color: var(--muted); min-height: 1.5em; }
   </style>
 </head>
 <body>
   <h1>Distributed Tic Tac Toe</h1>
-  <div class="board" id="board" aria-label="Game board">
-    <div class="cell"></div><div class="cell"></div><div class="cell"></div>
-    <div class="cell"></div><div class="cell"></div><div class="cell"></div>
-    <div class="cell"></div><div class="cell"></div><div class="cell"></div>
+
+  <section id="controls" class="controls" aria-label="Start a game">
+    <span class="picker">
+      <label for="strategyX">X:</label>
+      <select id="strategyX" disabled></select>
+    </span>
+    <span class="picker">
+      <label for="strategyO">O:</label>
+      <select id="strategyO" disabled></select>
+    </span>
+    <button id="start" type="button" disabled>Start Simulation</button>
+  </section>
+  <div id="start-notice" class="notice notice--error" role="alert" hidden></div>
+
+  <section id="game" class="game">
+    <div class="board" id="board" aria-label="Game board">
+      <div class="cell"></div><div class="cell"></div><div class="cell"></div>
+      <div class="cell"></div><div class="cell"></div><div class="cell"></div>
+      <div class="cell"></div><div class="cell"></div><div class="cell"></div>
+    </div>
+  </section>
+
+  <div class="status">
+    <div id="status" class="status-line">Loading strategies…</div>
+    <div id="game-line" class="status-line" hidden></div>
+    <div id="sim-line" class="status-line" hidden></div>
   </div>
-  <button id="start" disabled>Start Simulation</button>
-  <div id="status">Not wired up yet.</div>
+
+  <script>
+    "use strict";
+    // Watch-only page (AC-17): cells are plain elements with no handlers; nothing here places a move.
+    const PREFERRED = { X: "rule-based", O: "random" }; // the AC-01 example
+    const el = (id) => document.getElementById(id);
+    const pickers = { X: el("strategyX"), O: el("strategyO") };
+    const startButton = el("start");
+    let strategiesLoaded = false;
+    let starting = false;
+
+    function show(node, text) {
+      node.textContent = text;
+      node.hidden = false;
+    }
+
+    function hide(node) {
+      node.hidden = true;
+      node.textContent = "";
+    }
+
+    function setControlsEnabled(enabled) {
+      pickers.X.disabled = !enabled;
+      pickers.O.disabled = !enabled;
+      startButton.disabled = !enabled;
+    }
+
+    function fillPickers(strategies) {
+      for (const player of ["X", "O"]) {
+        const select = pickers[player];
+        const keep = select.value;
+        select.replaceChildren(...strategies.map((name) => new Option(name, name)));
+        const wanted = strategies.includes(keep) ? keep : PREFERRED[player];
+        select.value = strategies.includes(wanted) ? wanted : strategies[0];
+      }
+    }
+
+    async function readProblem(response) {
+      try {
+        return await response.json();
+      } catch (e) {
+        return {};
+      }
+    }
+
+    async function loadStrategies() {
+      strategiesLoaded = false;
+      setControlsEnabled(false);
+      show(el("status"), "Loading strategies…");
+      try {
+        const response = await fetch("/api/v1/strategies");
+        if (!response.ok) throw new Error("strategies " + response.status);
+        const catalog = await response.json();
+        fillPickers(catalog.strategies);
+        strategiesLoaded = true;
+        setControlsEnabled(true);
+        if (!following()) show(el("status"), "Choose a strategy for X and O, then press Start.");
+      } catch (e) {
+        show(el("start-notice"), "Couldn't start the game.");
+        if (!following()) hide(el("status"));
+      }
+    }
+
+    function refusalText(problem) {
+      if (problem.code === "session.unknown_strategy" || problem.code === "session.limit_reached") {
+        return problem.detail;
+      }
+      return problem.detail ? "Couldn't start the game. " + problem.detail : "Couldn't start the game.";
+    }
+
+    async function start() {
+      if (starting || !strategiesLoaded) return;
+      starting = true;
+      setControlsEnabled(false);
+      startButton.textContent = "Starting…";
+      hide(el("start-notice"));
+      try {
+        const created = await fetch("/api/v1/sessions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ strategyX: pickers.X.value, strategyO: pickers.O.value }),
+        });
+        if (!created.ok) {
+          const problem = await readProblem(created);
+          if (Array.isArray(problem.availableStrategies)) fillPickers(problem.availableStrategies);
+          show(el("start-notice"), refusalText(problem));
+          return;
+        }
+        const session = await created.json();
+        if (!following()) show(el("sim-line"), "Simulation: created");
+        const started = await fetch("/api/v1/sessions/" + session.id + "/start", { method: "POST" });
+        if (!started.ok) {
+          show(el("start-notice"), refusalText(await readProblem(started)));
+          if (!following()) hide(el("sim-line"));
+          return;
+        }
+        // The link names a session only once it is both created and started.
+        history.replaceState(null, "", "?session=" + encodeURIComponent(session.id));
+        followSession(session.id);
+      } catch (e) {
+        show(el("start-notice"), "Couldn't start the game.");
+      } finally {
+        starting = false;
+        startButton.textContent = "Start Simulation";
+        setControlsEnabled(strategiesLoaded);
+      }
+    }
+
+    // --- following a session (SCR-02) -----------------------------------------------------------
+    let followedId = null;
+
+    function following() {
+      return followedId !== null;
+    }
+
+    function followSession(id) {
+      followedId = id;
+    }
+
+    startButton.addEventListener("click", start);
+    const linked = new URLSearchParams(location.search).get("session");
+    loadStrategies();
+    if (linked) followSession(linked);
+  </script>
 </body>
 </html>
