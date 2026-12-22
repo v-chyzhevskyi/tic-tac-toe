@@ -4,7 +4,7 @@ owner: "candidate (take-home author)"
 reviewers: ["Tech Lead"]
 updated_at: "2026-12-22"
 feature_size: "M"
-target_surfaces: []  # filled in §4 — subset of: backend-service | web-frontend | mobile-app | desktop-app | cli | worker | library-sdk. Read (never re-derived) by api/sequences/tasks/plan-tests/review → _shared/surfaces.md
+target_surfaces: [backend-service, web-frontend]  # filled in §4 — subset of: backend-service | web-frontend | mobile-app | desktop-app | cli | worker | library-sdk. Read (never re-derived) by api/sequences/tasks/plan-tests/review → _shared/surfaces.md
 ---
 
 # Software Architecture Document — auto-play-game
@@ -97,19 +97,16 @@ C4Context
 
 ## 4. Solution strategy
 
-<!-- 🎯 Why: the 3–4 STRATEGIC PILLARS every ADR grows from. Without §4 each ADR looks random —
-     there's no umbrella. ⭐ The densest section — the blast-radius gate fires almost always here
-     (decisions are irreversible + multi-module).
-     📋 Write: 3–4 choices; each a heading + 2–3 sentences of rationale.
-     📌 «Store content as a table of typed blocks» is a pillar — ADR-0001 grows from it. -->
-
 **Top strategic choices (the seeds for ADRs):**
 
-1. **<e.g. Module isolation through events>** — <2–3 sentences citing quality goals + constraints>.
-2. **<e.g. Single-store persistence>** — <2–3 sentences>.
-3. **<e.g. Server-rendered read side>** — <2–3 sentences>.
+1. **Target surfaces: `[backend-service, web-frontend]`** ([ADR-0001](adr/0001-declare-backend-service-and-web-frontend-surfaces.md)). `engine-service` and `session-service` are two backend-service containers. The game page is a web-frontend container that `session-service` serves as a static resource. The page carries US-01..US-04 and the reviewer sees it first, so it gets its own `ui` tasks, the `screens` stage and an end-to-end path through the UI (quality goals 3 and 4). Evidence: `ux-flows.md` SCR-01..SCR-03.
+2. **UI architecture: a client-rendered static page** ([ADR-0002](adr/0002-render-the-game-page-client-side-from-sse-events.md)). One `static/index.html` with inline vanilla JS. It uses `fetch` to create and start a session and `EventSource` to receive JSON `move` / `finished` / `errored` events, and it draws the board, move log, game status and simulation state from them. The followed session lives in the link (`?session=<id>`). This needs no toolchain (spec §3) and keeps the stream machine-readable for the system test (quality goal 3). State management and routing are not needed: one page, one followed session.
+3. **The engine is the single authority, and its move contract is sequenced and idempotent** ([ADR-0003](adr/0003-replay-the-original-confirmation-for-an-identical-move-retry.md)). The engine keeps each game's ordered applied moves and checks every submission inside one atomic `compute`: an identical retry of an applied `seq` gets **its original confirmation** → a different cell under an applied `seq` gets 409 → after game over, `seq > N` gets 422 → `seq > N+1` gets 409 → wrong turn, occupied or off-board gets 422 → otherwise apply. This closes spec §8 OQ-3 and amends the repo convention (quality goal 1).
+4. **Simulation: one virtual thread per running session, with the engine game created lazily** ([ADR-0004](adr/0004-run-each-simulation-on-its-own-virtual-thread.md)). Start atomically moves `created → running` and returns. A blocking loop on a virtual thread creates the engine game, then repeats strategy → submit with retry → record and publish → pace until won, draw or errored. Creating the game inside the loop keeps Start within p95 ≤ 300 ms and lets Start succeed while the engine is down (AC-07c). `Clock`, `Pacer` and `Random` are injected so tests control time (quality goals 2 and 4).
+5. **Retry: a 5 s per-move deadline budget with a failure classification** ([ADR-0005](adr/0005-retry-engine-calls-within-a-5s-per-move-deadline.md)). Connect timeout 500 ms, read timeout 1 s. Retried: no connection, a timeout, 5xx. Ends the session as errored at once: 409 / 422 (the rule is named) and 404 ("the game engine lost this game"). Backoff is 100 ms, doubling, capped at 1 s, with full jitter. No attempt starts after the deadline (the first failed attempt + 5 s), so a session is errored ≤ 6.5 s after its first failure. The budget resets after every confirmed move (quality goal 2).
+6. **Live push: SSE with replay on every subscription, under a per-session lock** ([ADR-0006](adr/0006-replay-confirmed-moves-on-every-sse-subscription.md)). Subscribing sends the confirmed moves after `Last-Event-ID` (all of them on a page load), then a terminal event if the session has ended. Publishing appends and fans out under the same lock, so a reload, an automatic reconnect or a second tab sees moves 1..N with no gaps or duplicates and then continues live (quality goal 3, AC-06).
 
-Each tactical decision in later sections should trace to one of these seeds. Tactical decisions that *contradict* a strategic choice are red flags — surface them in §11.
+Each tactical decision in later sections should trace to one of these seeds. A tactical decision that *contradicts* a strategic choice is a red flag and belongs in §11.
 
 ## 5. Building block view
 
