@@ -101,9 +101,9 @@ C4Context
 
 1. **Target surfaces: `[backend-service, web-frontend]`** ([ADR-0001](adr/0001-declare-backend-service-and-web-frontend-surfaces.md)). `engine-service` and `session-service` are two backend-service containers. The game page is a web-frontend container that `session-service` serves as a static resource. The page carries US-01..US-04 and the reviewer sees it first, so it gets its own `ui` tasks, the `screens` stage and an end-to-end path through the UI (quality goals 3 and 4). Evidence: `ux-flows.md` SCR-01..SCR-03.
 2. **UI architecture: a client-rendered static page** ([ADR-0002](adr/0002-render-the-game-page-client-side-from-sse-events.md)). One `static/index.html` with inline vanilla JS. It uses `fetch` to create and start a session and `EventSource` to receive JSON `move` / `finished` / `errored` events, and it draws the board, move log, game status and simulation state from them. The followed session lives in the link (`?session=<id>`). This needs no toolchain (spec §3) and keeps the stream machine-readable for the system test (quality goal 3). State management and routing are not needed: one page, one followed session.
-3. **The engine is the single authority, and its move contract is sequenced and idempotent** ([ADR-0003](adr/0003-replay-the-original-confirmation-for-an-identical-move-retry.md)). The engine keeps each game's ordered applied moves and checks every submission inside one atomic `compute`: an identical retry of an applied `seq` gets **its original confirmation** → a different cell under an applied `seq` gets 409 → after game over, `seq > N` gets 422 → `seq > N+1` gets 409 → wrong turn, occupied or off-board gets 422 → otherwise apply. This closes spec §8 OQ-3 and amends the repo convention (quality goal 1).
+3. **The engine is the single authority, and its move contract is sequenced and idempotent** ([ADR-0003](adr/0003-replay-the-original-confirmation-for-an-identical-move-retry.md)). The engine keeps each game's ordered applied moves and checks every submission inside one atomic `compute`: a move under an applied `seq` naming the other player gets 422 (out of turn, whatever the cell) → an identical retry of an applied `seq` gets **its original confirmation** → a different cell under an applied `seq` gets 409 → after game over, `seq > N` gets 422 → `seq > N+1` gets 409 → wrong turn, occupied or off-board gets 422 → otherwise apply. This closes spec §8 OQ-3 and amends the repo convention (quality goal 1).
 4. **Simulation: one virtual thread per running session, with the engine game created lazily** ([ADR-0004](adr/0004-run-each-simulation-on-its-own-virtual-thread.md)). Start atomically moves `created → running` and returns. A blocking loop on a virtual thread creates the engine game, then repeats strategy → submit with retry → record and publish → pace until won, draw or errored. Creating the game inside the loop keeps Start within p95 ≤ 300 ms and lets Start succeed while the engine is down (AC-07c). `Clock`, `Pacer` and `Random` are injected so tests control time (quality goals 2 and 4).
-5. **Retry: a 5 s per-move deadline budget with a failure classification** ([ADR-0005](adr/0005-retry-engine-calls-within-a-5s-per-move-deadline.md)). Connect timeout 500 ms, read timeout 1 s. Retried: no connection, a timeout, 5xx. Ends the session as errored at once: 409 / 422 (the rule is named) and 404 ("the game engine lost this game"). Backoff is 100 ms, doubling, capped at 1 s, with full jitter. A final attempt always runs exactly at the deadline (the first failed attempt + 5 s), so an outage of ≤ 5 s is absorbed, and no attempt starts after it, so a session is errored ≤ 6.5 s after its first failure. The budget resets after every confirmed move (quality goal 2).
+5. **Retry: a 5 s per-move deadline budget with a failure classification** ([ADR-0005](adr/0005-retry-engine-calls-within-a-5s-per-move-deadline.md)). Connect timeout 500 ms, read timeout 1 s. Retried: no connection, a timeout, 5xx. Ends the session as errored at once: 409 / 422 (the rule is named) and 404 ("the game engine lost this game"). Any other 4xx (a malformed move, or any 4xx to create the game) also ends it at once, as "the game engine is unavailable": the engine rejected the session's own request, so a retry cannot help. Backoff is 100 ms, doubling, capped at 1 s, with full jitter. A final attempt always runs exactly at the deadline (the first failed attempt + 5 s), so an outage of ≤ 5 s is absorbed, and no attempt starts after it, so a session is errored ≤ 6.5 s after its first failure. The budget resets after every confirmed move (quality goal 2).
 6. **Live push: SSE with replay on every subscription, under a per-session lock** ([ADR-0006](adr/0006-replay-confirmed-moves-on-every-sse-subscription.md)). Subscribing sends the confirmed moves after `Last-Event-ID` (all of them on a page load), then a terminal event if the session has ended. Publishing appends and fans out under the same lock, so a reload, an automatic reconnect or a second tab sees moves 1..N with no gaps or duplicates and then continues live (quality goal 3, AC-06).
 
 Each tactical decision in later sections should trace to one of these seeds. A tactical decision that *contradicts* a strategic choice is a red flag and belongs in §11.
@@ -137,7 +137,7 @@ session-service/src/main/java/com/tictactoe/session/
 ├── adapters/in/web/     SessionController (create, start, details), SessionStreamController (SSE: wraps SseEmitter
 │                        as a FeedSubscriber), DTOs, one @RestControllerAdvice → RFC 9457
 ├── adapters/out/engine/ EngineClient (RestClient with timeouts) → maps responses to Confirmed | Refused(rule) |
-│                        GameLost | Unavailable
+│                        GameLost | Unavailable | Rejected
 ├── adapters/out/memory/ InMemorySessionRepository (ConcurrentHashMap, compute per session)
 └── config/              EngineProperties (exists), SimulationProperties (pace, retry, timeouts, session limit,
                          retention, heartbeat), virtual-thread executor, Clock, retention schedule
@@ -228,6 +228,10 @@ sequenceDiagram
         Engine-->>Session: refusal naming the broken rule
         Session->>Session: end the session as errored at once, no retry, no new move asked
         Session-->>Page: errored event naming the broken rule
+    else the engine rejects the session's own request (any other 4xx, also to create the game)
+        Engine-->>Session: client error other than 404, 409 or 422
+        Session->>Session: end the session as errored at once, no retry, reason engine unavailable
+        Session-->>Page: errored event (the game engine is unavailable)
     else the engine no longer knows the game
         Engine-->>Session: unknown game
         Session->>Session: end the session as errored
@@ -357,6 +361,8 @@ sequenceDiagram
     alt game G is unknown (AC-09)
         GD-->>ES: no such game
         ES-->>C: refused, unknown game
+    else move K is already applied and P is not the player who made it (AC-14)
+        ES-->>C: refused, out of turn, whatever the cell
     else move K is already applied with the same cell (AC-13)
         GD-->>ES: the stored confirmation of move K
         ES-->>C: the original confirmation, board and status right after move K, nothing applied again
@@ -473,7 +479,7 @@ sequenceDiagram
 | AC-11 | Flow 6, branch "the game is won or drawn and K is above N" (after the identical-retry branch) |
 | AC-12 | Critical flow 1 (only confirmed moves are recorded and shown, and the session finishes when the engine declares a result) |
 | AC-13 | Flow 6, branch "move K is already applied with the same cell", and Flow 7 end to end |
-| AC-14 | Flow 6, branches "already applied with a different cell" and "K is above N plus 1" |
+| AC-14 | Flow 6, branches "already applied and P is not the player who made it", "already applied with a different cell" and "K is above N plus 1" |
 | AC-14b | Flow 6, the per-game atomic update note and postcondition (the second submission falls into the identical-retry or different-cell branch) |
 | AC-15 | Flow 8, branch "the session exists" |
 | AC-16 | Critical flow 3 (stream), Flow 8 (details and start) |
@@ -527,7 +533,7 @@ Default = the repo's conventions ([`CLAUDE.md`](../../../CLAUDE.md), [`architect
 |---|---|---|
 | Logging | SLF4J. `sessionId` and `gameId` in MDC, set on the simulation's virtual thread, in the engine client and in the engine's controller. One INFO line per session transition and per confirmed move (§7) | CLAUDE.md §Conventions + here |
 | Error handling | Typed domain exceptions → RFC 9457 Problem Details through one `@RestControllerAdvice` per service. Never a 200 that carries an error. **Engine:** an identical retry of an applied `seq` → original confirmation. 409 → a different cell under an applied `seq`, or a gap. 422 → an illegal move or a move after game over. 404 → unknown game. One Problem `type` per broken rule, plus a plain-language `detail`. *Feature:* **session** errors are unknown strategy (the response lists the offered strategies, AC-02), running-session limit reached ("too many games are running, try again shortly", AC-03), already started (AC-18) and unknown session. The response to every unknown, made-up or retention-expired session id is **identical** for details, stream and start, with no id echoed and no request-specific `instance` (AC-16). Status codes for session errors are chosen at the `api` stage | CLAUDE.md + [ADR-0003](adr/0003-replay-the-original-confirmation-for-an-identical-move-retry.md) + here |
-| Engine failure → session reason | *Feature:* engine refusal → errored with the engine's rule named in plain language (AC-07b). Unknown game → "the game engine lost this game" (AC-09). Budget spent → "the game engine is unavailable" (AC-07, AC-07c) | [ADR-0005](adr/0005-retry-engine-calls-within-a-5s-per-move-deadline.md) |
+| Engine failure → session reason | *Feature:* engine refusal → errored with the engine's rule named in plain language (AC-07b). Unknown game → "the game engine lost this game" (AC-09). Budget spent, or at once on any other engine 4xx (a malformed move, or any 4xx to create the game) → "the game engine is unavailable" (AC-07, AC-07c) | [ADR-0005](adr/0005-retry-engine-calls-within-a-5s-per-move-deadline.md) |
 | Authentication / authorisation | None, a local demo (spec §6.1). A session is reachable only by its unguessable id, and there is no listing endpoint. Strategies come from an allow-list (`StrategyCatalog`). *Feature:* the session API **has no operation that places a move**, and the page has no such control (AC-17). Moves reach the engine only from the session's own simulation loop | here |
 | ID strategy | `UUID.randomUUID()` (122 random bits), generated by the owning service: engine → game id, session → session id. Moves are keyed `(gameId, seq)`, with `seq` from 1 | CLAUDE.md §Conventions |
 | Concurrency | Atomic `compute` per aggregate in each in-memory repository. *Feature:* concurrent submissions of the same `seq` serialize inside the engine's per-game `compute` (AC-14b). The `SessionFeed` per-session lock guards snapshot vs publish (ADR-0006). The running-session limit (100, counting created and running) is an atomic check-and-reserve on the **create** operation, so simultaneous creates cannot exceed it and a refused create leaves no session (AC-03). A slot is released when the session finishes or errors, or when retention removes a never-started session. `created → running` is a compare-and-set inside `compute` (AC-18) | CLAUDE.md + [ADR-0006](adr/0006-replay-confirmed-moves-on-every-sse-subscription.md) + here |

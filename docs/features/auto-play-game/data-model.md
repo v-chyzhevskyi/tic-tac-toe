@@ -119,7 +119,7 @@ occupied or off-board → append. Concurrent submissions of the same `seq` there
 |---|---|---|---|
 | `seq` | `int` | 1..9, unique within its game (it is the list position) | |
 | `player` | `Player` (`X`\|`O`) | `== playerOf(seq)` | Stored even though it can be derived, because a confirmation returns it and a check compares it |
-| `cell` | `Cell` | on the board, empty before this move | The identical-retry check compares `(seq, cell)`. The player is fixed by `seq` |
+| `cell` | `Cell` | on the board, empty before this move | The player is checked first: another player under an applied `seq` is refused as out of turn (422), whatever the cell. The identical-retry check then compares `(seq, cell)`. The player is fixed by `seq` |
 | `confirmation` | `MoveConfirmation` | not null, built once when the move is applied, never rebuilt | Replayed verbatim on an identical retry (AC-13) |
 
 **Aggregate root:** `Game`.
@@ -193,7 +193,7 @@ as last confirmed, so it may legitimately read `IN_PROGRESS` (AC-12). No transit
 
 | Field | Type | Constraints | Notes |
 |---|---|---|---|
-| `kind` | enum `ENGINE_UNAVAILABLE`, `GAME_LOST`, `RULE_REFUSED` | not null | Budget spent (AC-07, AC-07c), engine 404 (AC-09), engine 409/422 (AC-07b) |
+| `kind` | enum `ENGINE_UNAVAILABLE`, `GAME_LOST`, `RULE_REFUSED` | not null | Budget spent (AC-07, AC-07c), or at once on any other engine 4xx (a malformed move, or any 4xx to create a game); engine 404 (AC-09); engine 409/422 to a move (AC-07b) |
 | `message` | `String` | not null, plain language, no stack trace and no internal ids | Fixed text for the first two kinds. For `RULE_REFUSED`, the engine's rule `detail`. Repeated unchanged on reconnect (AC-06) |
 | `rule` | `String` | not null **iff** `kind == RULE_REFUSED` | The engine's Problem `type` for the broken rule. The exact values are fixed at `api` <!-- TBD (api): engine Problem type URIs --> |
 

@@ -601,6 +601,32 @@
         "docs/features/auto-play-game/test-plan.md"
       ],
       "file": "docs/features/auto-play-game/tasks/T29-docs-sync.md"
+    },
+    {
+      "id": "T30",
+      "title": "Bring the SAD, ADR-0005, data model, contract, tracker and README in line with the code",
+      "layer": "docs",
+      "deps": [
+        "T26",
+        "T29"
+      ],
+      "acs": [
+        "AC-07",
+        "AC-07b",
+        "AC-07c",
+        "AC-14",
+        "AC-19"
+      ],
+      "dod": "sad.md (section 4 item 3, Flow 6, AC-14 coverage row) and data-model.md list the other-player check under an applied seq first; ADR-0005, sad.md (section 4 item 5, outcomes, Critical flow 2, section 8 row), openapi.yaml SessionError.kind and data-model.md ErrorReason.kind say that any other engine 4xx ends the session at once as ENGINE_UNAVAILABLE; tracker.md records the out-of-hint edits of T26-T29; README names the Linux step's sudo/apt requirement.",
+      "files_hint": [
+        "docs/features/auto-play-game/sad.md",
+        "docs/features/auto-play-game/adr/0005-retry-engine-calls-within-a-5s-per-move-deadline.md",
+        "docs/features/auto-play-game/data-model.md",
+        "docs/features/auto-play-game/contracts/openapi.yaml",
+        "docs/features/auto-play-game/tasks/tracker.md",
+        "README.md"
+      ],
+      "file": "docs/features/auto-play-game/tasks/T30-docs-sync-after-re-review.md"
     }
   ]
 }

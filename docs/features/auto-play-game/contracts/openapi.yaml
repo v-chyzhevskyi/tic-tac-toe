@@ -730,7 +730,10 @@ components:
         kind:
           type: string
           enum: [ENGINE_UNAVAILABLE, GAME_LOST, RULE_REFUSED]
-          description: Retry budget spent (AC-07, AC-07c) / engine 404 (AC-09) / engine 409 or 422 (AC-07b)
+          description: |
+            ENGINE_UNAVAILABLE: retry budget spent (AC-07, AC-07c), or at once, without retry, on any other
+            engine 4xx (a malformed move, or any 4xx to create a game). GAME_LOST: engine 404 (AC-09).
+            RULE_REFUSED: engine 409 or 422 to a move (AC-07b)
         message:
           type: string
           description: |
