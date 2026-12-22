@@ -404,13 +404,24 @@ Each §1 goal expanded into testable scenarios. Every number is quoted verbatim 
 
 ## 12. Glossary
 
-<!-- 🎯 Why: ⭐ the DOMAIN GLOSSARY that ends arguments a year later («checkpoint — weekly or
-     biweekly? quarter — calendar or fiscal?»).
-     📋 Write: a term / meaning table. Business + technical terms mixed.
-     📌 e.g. «Lesson | a unit inside a course made of blocks (text, video)». -->
+Terms from the project glossary ([`CONTEXT.md`](../../../CONTEXT.md), canonical) that this SAD uses, plus feature terms surfaced during design. Rows marked † are not yet in `CONTEXT.md`. Add them with `/sdd:glossary` before they drift.
 
 | Term | Meaning |
 |---|---|
-| <e.g. domain object A> | <its meaning in this domain> |
-| <e.g. domain object B> | <its meaning> |
-| <e.g. domain invariant name> | <the rule, in plain language> |
+| automated player | One of the two sides in a session (X or O) whose moves the system makes. X always moves first. Not the demo viewer |
+| confirmed move | A move the engine accepted and applied. Only confirmed moves are recorded by the session and shown on the page. Not a proposed move |
+| demo viewer | The person on the game page who picks strategies, presses Start and watches, and never places a move |
+| game | One Tic Tac Toe match whose board, turn and status (in progress / won / draw) are kept only by the engine. Not the session |
+| hiring reviewer | The engineer who, in one sitting, reads the code, README and tests and runs the system once |
+| move | One player's mark placed in one empty cell on that player's turn |
+| move number (`seq`) | The ordinal of a move within a game, 1 to 9 with no gaps. Odd numbers are X, even are O. A given number is applied at most once |
+| session | One run of the simulation: its strategies, its confirmed-move log and its simulation state. It plays exactly one game. Not a browser login session |
+| strategy | A named rule an automated player uses to pick its next cell (random, rule-based). Fixed per player when the session is created |
+| simulation state † | The session's own lifecycle: created → running → finished or errored. Shown separately from the game status. An errored session's game may still be "in progress" in the engine |
+| original confirmation † | The engine's success response for a move: the board and game status right after that move. An identical retry of an applied move receives it again (ADR-0003) |
+| retry budget † | The 5 s window, from the first failed attempt, in which the session keeps retrying one engine call. It resets after each confirmed move (ADR-0005) |
+| running-session limit † | At most 100 sessions that are created or running at once. The 101st Start is refused (spec §6) |
+| pace † | The wait between consecutive moves of a running session. 1 s by default, configurable 0.5–2 s by the operator. Move 1 is not delayed |
+| retention † | How long finished state is kept before a sweep removes it: 20 min for a session after it ends, 25 min for an engine game after its last activity (ADR-0007) |
+| session feed † | The per-session subscriber registry and lock in `session-service` that replays confirmed moves to a new subscriber and fans out new ones (ADR-0006) |
+| orphan game † | An engine game no session refers to, e.g. one created by a create call whose response timed out. It is removed by retention |
