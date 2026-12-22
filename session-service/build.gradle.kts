@@ -16,3 +16,17 @@ tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
 }
 
 tasks.named<Jar>("jar") { enabled = false }
+
+// Downloads the headless Chromium the page tests use (plus its OS libraries on Linux), at the
+// version pinned by the Playwright dependency. Optional locally: the first test run fetches it too.
+tasks.register<JavaExec>("installPlaywrightBrowsers") {
+    group = "verification"
+    description = "Installs Chromium for the Playwright page tests."
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.microsoft.playwright.CLI")
+    args(
+        listOf("install") +
+            (if (System.getProperty("os.name").startsWith("Linux")) listOf("--with-deps") else emptyList()) +
+            listOf("chromium"),
+    )
+}

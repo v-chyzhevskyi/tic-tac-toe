@@ -3,8 +3,10 @@ services:
     build:
       context: .
       dockerfile: engine-service/Dockerfile
-    ports:
-      - "8081:8081"
+    # Reachable only inside the compose network: moves go through the session (spec §6.1).
+    # Health comes from the image's HEALTHCHECK, which gates the session's start below.
+    expose:
+      - "8081"
 
   session:
     build:

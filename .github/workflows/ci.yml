@@ -14,7 +14,10 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
-      # Compile + spotlessCheck + unit, service-slice and system tests.
+      # Headless Chromium (and its OS libraries) for the game-page component tests, at the
+      # version pinned by the Playwright dependency.
+      - run: ./gradlew :session-service:installPlaywrightBrowsers
+      # Compile + spotlessCheck + unit, service-slice, page and system tests.
       - run: ./gradlew build
 
   docker:
@@ -22,10 +25,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose build
+      # --wait returns once both containers are healthy (the engine's health is its HEALTHCHECK).
       - run: docker compose up --detach --wait --wait-timeout 120
-      - run: |
-          curl -fsS http://localhost:8081/actuator/health
+      - name: Session and page are served on 8080
+        run: |
           curl -fsS http://localhost:8080/actuator/health
           curl -fsS http://localhost:8080/ | grep -q "Start Simulation"
+      - name: Engine port 8081 is not reachable from the host
+        run: |
+          if curl -s --max-time 3 -o /dev/null http://localhost:8081/actuator/health; then
+            echo "The engine answered on localhost:8081; it must be reachable only inside the compose network." >&2
+            exit 1
+          fi
       - if: always()
         run: docker compose logs && docker compose down

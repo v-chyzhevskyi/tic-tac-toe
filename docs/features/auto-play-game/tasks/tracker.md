@@ -25,6 +25,6 @@
 | T18 | Show errored sessions and SCR-03 (session unavailable) on the game page | ui | candidate (take-home author) | S | T17 | done |
 | T19 | Pin engine-failure, retry and concurrency behaviour in session slice tests against WireMock | tests | candidate (take-home author) | M | T14 | done |
 | T20 | Prove a full automated game across both real services in the system test | tests | candidate (take-home author) | M | T03, T14 | done |
-| T21 | Close the engine port in Docker, update CI, and document run, test and limits in the README | docs | candidate (take-home author) | S | — | todo |
+| T21 | Close the engine port in Docker, update CI, and document run, test and limits in the README | docs | candidate (take-home author) | S | — | done |
 
 **Total:** 21 tasks, ~18 person-days (S = ½ day, M = 1 day).

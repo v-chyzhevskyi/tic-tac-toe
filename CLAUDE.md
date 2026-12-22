@@ -49,7 +49,8 @@ config/            @Configuration, @ConfigurationProperties
 - **Tests (all run under `./gradlew test`, no Docker):**
   1. unit: `domain` / `app` in plain JUnit 5 + AssertJ, no Spring;
   2. service slice: `@SpringBootTest(RANDOM_PORT)`. The session service runs against a WireMock engine;
-  3. system: `system-tests/`.
+  3. system: `system-tests/`;
+  4. page component: `session-service/.../page/*PageTest` drive the real `index.html` in headless Chromium (Playwright) against a scripted JDK `HttpServer`. The first run downloads Chromium once.
   Name test classes `<Subject>Test`.
 - **UI:** one `session-service/src/main/resources/static/index.html` with inline CSS/JS. No build toolchain.
 
