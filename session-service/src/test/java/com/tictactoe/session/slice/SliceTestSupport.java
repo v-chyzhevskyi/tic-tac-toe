@@ -1,0 +1,181 @@
+package com.tictactoe.session.slice;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.any;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.github.tomakehurst.wiremock.WireMockServer;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Session slice fixture: the real session service (EngineClient, RetryBudget, SimulationRunner,
+ * SSE) against a WireMock engine, at a 0.5 s pace, with an SSE reader.
+ */
+abstract class SliceTestSupport {
+
+  static final StubEngine STUB = new StubEngine();
+  static final WireMockServer ENGINE = new WireMockServer(options().dynamicPort().extensions(STUB));
+
+  static {
+    ENGINE.start();
+    ENGINE.stubFor(
+        any(urlPathMatching("/api/v1/games.*"))
+            .willReturn(aResponse().withTransformers(StubEngine.NAME)));
+  }
+
+  @DynamicPropertySource
+  static void engineUrl(DynamicPropertyRegistry registry) {
+    registry.add("engine.base-url", ENGINE::baseUrl);
+    registry.add("simulation.pace", () -> "500ms");
+  }
+
+  @Value("${local.server.port}")
+  int port;
+
+  final HttpClient http = HttpClient.newHttpClient();
+  final JsonMapper json = JsonMapper.builder().build();
+
+  @BeforeEach
+  void resetEngine() {
+    STUB.reset();
+  }
+
+  /** One received SSE event. */
+  record Event(String id, String name, JsonNode data, Instant receivedAt) {}
+
+  /** The full stream of one session, from page-load replay to the terminal event. */
+  record Followed(String sessionId, List<Event> events) {
+    List<Integer> moveSeqs() {
+      return events.stream()
+          .filter(e -> e.name().equals("move"))
+          .map(e -> e.data().get("seq").asInt())
+          .toList();
+    }
+
+    Event terminal() {
+      return events.getLast();
+    }
+  }
+
+  /** Creates a session, opens its stream, starts it, and returns the stream once it ends. */
+  Followed play(String x, String o, Duration within) throws Exception {
+    String id = create(x, o);
+    BlockingQueue<Event> queue = open(id);
+    assertThat(post("/api/v1/sessions/" + id + "/start", null).statusCode()).isEqualTo(202);
+    return collect(id, queue, within);
+  }
+
+  String create(String x, String o) throws Exception {
+    HttpResponse<String> created =
+        post("/api/v1/sessions", "{\"strategyX\":\"%s\",\"strategyO\":\"%s\"}".formatted(x, o));
+    assertThat(created.statusCode()).isEqualTo(201);
+    return json.readTree(created.body()).get("id").asString();
+  }
+
+  BlockingQueue<Event> open(String sessionId) throws Exception {
+    HttpRequest request =
+        HttpRequest.newBuilder(uri("/api/v1/sessions/" + sessionId + "/events"))
+            .header("Accept", "text/event-stream")
+            .build();
+    HttpResponse<Stream<String>> response = http.send(request, HttpResponse.BodyHandlers.ofLines());
+    assertThat(response.statusCode()).isEqualTo(200);
+    BlockingQueue<Event> queue = new LinkedBlockingQueue<>();
+    Thread.ofVirtual()
+        .start(() -> {
+          String[] f = new String[3];
+          response
+              .body()
+              .forEach(line -> {
+                if (line.isEmpty()) {
+                  if (f[1] != null) {
+                    queue.add(new Event(f[0], f[1], json.readTree(f[2]), Instant.now()));
+                  }
+                  f[0] = f[1] = f[2] = null;
+                } else if (!line.startsWith(":")) {
+                  int colon = line.indexOf(':');
+                  String value = line.substring(colon + 1).stripLeading();
+                  switch (line.substring(0, colon)) {
+                    case "id" -> f[0] = value;
+                    case "event" -> f[1] = value;
+                    case "data" -> f[2] = value;
+                    default -> {}
+                  }
+                }
+              });
+        });
+    return queue;
+  }
+
+  static Followed collect(String sessionId, BlockingQueue<Event> queue, Duration within)
+      throws InterruptedException {
+    List<Event> events = new ArrayList<>();
+    long deadline = System.nanoTime() + within.toNanos();
+    while (true) {
+      Event e = queue.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+      if (e == null) {
+        throw new AssertionError("no terminal event within " + within + "; got " + events);
+      }
+      events.add(e);
+      if (e.name().equals("finished") || e.name().equals("errored")) {
+        return new Followed(sessionId, events);
+      }
+    }
+  }
+
+  JsonNode details(String sessionId) throws Exception {
+    return json.readTree(get("/api/v1/sessions/" + sessionId).body());
+  }
+
+  /**
+   * The confirmed moves in the details equal the streamed move events: none for an unconfirmed seq.
+   */
+  void assertOnlyConfirmedMovesWereStreamed(Followed followed) throws Exception {
+    JsonNode moves = details(followed.sessionId()).get("moves");
+    List<Integer> recorded = new ArrayList<>();
+    moves.forEach(m -> recorded.add(m.get("seq").asInt()));
+    assertThat(followed.moveSeqs()).isEqualTo(recorded);
+    for (int i = 0; i < recorded.size(); i++) {
+      assertThat(recorded.get(i)).isEqualTo(i + 1);
+    }
+  }
+
+  HttpResponse<String> get(String path) throws Exception {
+    return http.send(
+        HttpRequest.newBuilder(uri(path)).build(), HttpResponse.BodyHandlers.ofString());
+  }
+
+  HttpResponse<String> post(String path, String body) throws Exception {
+    HttpRequest.Builder request = HttpRequest.newBuilder(uri(path));
+    if (body == null) {
+      request.POST(HttpRequest.BodyPublishers.noBody());
+    } else {
+      request
+          .header("Content-Type", "application/json")
+          .POST(HttpRequest.BodyPublishers.ofString(body));
+    }
+    return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+  }
+
+  URI uri(String path) {
+    return URI.create("http://localhost:" + port + path);
+  }
+}

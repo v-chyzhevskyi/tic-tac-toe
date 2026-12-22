@@ -4,6 +4,7 @@ import com.tictactoe.session.app.GetSession;
 import com.tictactoe.session.app.SessionFeed;
 import com.tictactoe.session.config.SimulationProperties;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.Executors;
@@ -69,8 +70,14 @@ class SessionStreamController implements AutoCloseable {
           emitter.onTimeout(cleanup);
           emitter.onError(error -> cleanup.run());
           try {
+            // One comment first, on this thread and before any replay: it commits the response,
+            // so a stream with nothing to send yet opens now, not one heartbeat later.
+            subscriber.heartbeat();
             feed.subscribe(
                 sessionId, parse(lastEventId), () -> getSession.execute(sessionId), subscriber);
+          } catch (IOException e) {
+            keepAlive.cancel(false);
+            throw new UncheckedIOException(e);
           } catch (RuntimeException e) {
             keepAlive.cancel(false);
             throw e;

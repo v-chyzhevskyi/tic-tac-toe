@@ -143,8 +143,8 @@ class SessionStreamControllerTest {
     }
     BlockingQueue<Frame> frames = open(id, "3");
 
-    assertThat(next(frames).id()).isEqualTo("4");
-    assertThat(next(frames).id()).isEqualTo("5");
+    assertThat(nextEvent(frames).id()).isEqualTo("4");
+    assertThat(nextEvent(frames).id()).isEqualTo("5");
     publishNext(id);
     assertThat(nextEvent(frames).id()).isEqualTo("6");
     publishNext(id);
@@ -164,8 +164,8 @@ class SessionStreamControllerTest {
     publishNext(id);
     BlockingQueue<Frame> frames = open(id, "abc");
 
-    assertThat(next(frames).id()).isEqualTo("1");
-    assertThat(next(frames).id()).isEqualTo("2");
+    assertThat(nextEvent(frames).id()).isEqualTo("1");
+    assertThat(nextEvent(frames).id()).isEqualTo("2");
   }
 
   @Test
@@ -173,9 +173,11 @@ class SessionStreamControllerTest {
     UUID id = running();
     BlockingQueue<Frame> frames = open(id, null);
 
-    Frame frame = next(frames);
+    Frame opening = next(frames); // sent at once, so the stream opens without waiting
+    Frame periodic = next(frames); // then one per heartbeat period (300 ms here)
 
-    assertThat(frame.comment()).isEqualTo("keep-alive");
+    assertThat(opening.comment()).isEqualTo("keep-alive");
+    assertThat(periodic.comment()).isEqualTo("keep-alive");
   }
 
   // --- helpers -------------------------------------------------------------------------------
