@@ -1,0 +1,73 @@
+{
+  "slug": "_scaffold",
+  "source": "docs/architecture-map.md (mode: greenfield-bootstrap) + docs/adr/0001..0003",
+  "smoke_test": "./gradlew build passes (compile + spotlessCheck + all tests); both bootJars boot and report /actuator/health UP; session-service serves /index.html; ./run.sh starts both and Ctrl+C stops both",
+  "dropped": [
+    { "id": "migrations", "reason": "No datastore: in-memory state by ADR-0003, migration_tool is empty. Nothing to apply or revert." }
+  ],
+  "tasks": [
+    {
+      "id": "S1",
+      "title": "Gradle multi-project + wrapper + two empty Spring Boot apps with the hexagonal package skeleton",
+      "layer": "scaffold",
+      "deps": [],
+      "acs": [],
+      "dod": "./gradlew build succeeds on a clean checkout; settings.gradle.kts includes engine-service, session-service, system-tests; Java toolchain pinned to 21; each service has <Service>Application.java plus empty domain/ app/ adapters/ config/ packages (package-info.java); application.yml sets server.port (engine 8081, session 8080), spring.threads.virtual.enabled=true, actuator health exposed; session-service has engine.base-url defaulting to http://localhost:8081 (env ENGINE_BASE_URL)",
+      "files_hint": ["settings.gradle.kts", "build.gradle.kts", "gradle/libs.versions.toml", "gradlew", "gradle/wrapper/", "engine-service/build.gradle.kts", "engine-service/src/main/java/com/tictactoe/engine/", "engine-service/src/main/resources/application.yml", "session-service/build.gradle.kts", "session-service/src/main/java/com/tictactoe/session/", "session-service/src/main/resources/application.yml"]
+    },
+    {
+      "id": "S2",
+      "title": "Test harness per service: JUnit 5 + AssertJ + WireMock, boot smoke test",
+      "layer": "scaffold",
+      "deps": ["S1"],
+      "acs": [],
+      "dod": "./gradlew test runs green; each service has a @SpringBootTest(RANDOM_PORT) smoke test asserting GET /actuator/health is UP; session-service test classpath has WireMock available (no test using it yet)",
+      "files_hint": ["engine-service/src/test/java/com/tictactoe/engine/EngineApplicationSmokeTest.java", "session-service/src/test/java/com/tictactoe/session/SessionApplicationSmokeTest.java"]
+    },
+    {
+      "id": "S3",
+      "title": "system-tests subproject: boot both real bootJars as processes and check they come up",
+      "layer": "scaffold",
+      "deps": ["S2"],
+      "acs": [],
+      "dod": "./gradlew :system-tests:test builds both bootJars, starts them on free ports (session pointed at the engine's port), waits for both /actuator/health UP, asserts session serves /index.html, then stops both processes even on failure; it runs as part of ./gradlew build",
+      "files_hint": ["system-tests/build.gradle.kts", "system-tests/src/test/java/com/tictactoe/system/SystemSmokeTest.java"]
+    },
+    {
+      "id": "S4",
+      "title": "Placeholder game page + ./run.sh",
+      "layer": "scaffold",
+      "deps": ["S1"],
+      "acs": [],
+      "dod": "session-service/src/main/resources/static/index.html renders an empty 3x3 board grid and a disabled Start Simulation button (no logic yet); ./run.sh builds both bootJars, starts engine (8081) then session (8080), prints the page URL, and Ctrl+C stops both (trap); verified manually once",
+      "files_hint": ["session-service/src/main/resources/static/index.html", "run.sh"]
+    },
+    {
+      "id": "S5",
+      "title": "Dockerfiles + docker-compose.yml (alternative run path)",
+      "layer": "scaffold",
+      "deps": ["S1"],
+      "acs": [],
+      "dod": "each service has a multi-stage Dockerfile (JDK 21 build, JRE 21 runtime); docker-compose.yml runs engine and session with ENGINE_BASE_URL=http://engine:8081 and a healthcheck dependency; not runnable locally (no Docker) so validity is checked in CI by S6",
+      "files_hint": ["engine-service/Dockerfile", "session-service/Dockerfile", "docker-compose.yml", ".dockerignore"]
+    },
+    {
+      "id": "S6",
+      "title": "Spotless lint + GitHub Actions CI",
+      "layer": "scaffold",
+      "deps": ["S2", "S3", "S5"],
+      "acs": [],
+      "dod": "Spotless (google-java-format) applied to all subprojects; ./gradlew spotlessCheck passes; .github/workflows/ci.yml on push/PR runs ./gradlew build (includes spotlessCheck and all tests) on JDK 21 and docker compose build; commands match the map's build_cmd/test_cmd/lint_cmd",
+      "files_hint": ["build.gradle.kts", ".github/workflows/ci.yml"]
+    },
+    {
+      "id": "S7",
+      "title": "CLAUDE.md conventions doc + README skeleton",
+      "layer": "scaffold",
+      "deps": ["S1"],
+      "acs": [],
+      "dod": "CLAUDE.md states the commands (build/test/lint/run), the package layout and dependency rule, the error/ID/state-authority/test-tier conventions from docs/architecture-map.md, and links the ADRs; README.md has How to run (./run.sh, docker compose up), How to test, and placeholder sections for Design decisions / Tradeoffs / What I'd add (discovery, gateway, persistence)",
+      "files_hint": ["CLAUDE.md", "README.md"]
+    }
+  ]
+}
