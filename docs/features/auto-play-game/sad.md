@@ -110,49 +110,64 @@ Each tactical decision in later sections should trace to one of these seeds. A t
 
 ## 5. Building block view
 
-<!-- 🎯 Why: INTERNAL DECOMPOSITION — modules, containers, datastores. The static topology: who
-     may talk to whom. Without §5, §6 (the flows) has no vocabulary of participants.
-     📋 Write: 1 ¶ on the style (layered / hexagonal / clean / event-driven) + a folder tree + a
-     C4Container block.
-     📌 Draw ONE Container per declared `target_surface` (frontmatter): a fullstack
-     [backend-service, web-frontend] = a backend-API container + a web/SPA container; a
-     [backend-service, mobile-app] = the API + the mobile app. The Container(web, …) line below is
-     just one surface's container — swap/add per what was declared in §4. → _shared/surfaces.md
-     📌 e.g. «web app, content API, media worker, datastore, object store, CDN». -->
-
-<One paragraph: layered / hexagonal / clean / event-driven, and why.>
+Both services keep the project's **light hexagonal** layout (project [ADR-0002](../../adr/0002-two-independent-services-hexagonal-light.md)): `domain` holds pure Java rules with no Spring imports, `app` holds use cases plus the port interfaces they need, `adapters/in|out` implement those ports, and `config` wires beans and properties. Dependencies point inward only. The feature adds no module. It fills the empty scaffold packages of the two existing services, and the services still share no code: the session keeps its own copy of the engine's request and response shapes. Game rules live only in `engine-service/domain`. The session's strategies get the board from the engine's last confirmation. The rule-based strategy repeats the "three in a row" line check only to *choose* a cell. It never decides an outcome.
 
 **Internal decomposition:**
 
 ```
-<e.g. modules/<feature>/>
-├── domain/       <entities + sentinel errors>
-├── app/          <use cases / services>
-├── infra/        <repository + integration impl>
-├── ports/        <handlers, DTOs, error mapping>
-└── wiring        <self-wiring entry point>
+engine-service/src/main/java/com/tictactoe/engine/
+├── domain/              Game (aggregate: id, applied moves, status, outcome, timestamps), Board, Player (X|O),
+│                        Cell, MoveConfirmation, GameStatus (IN_PROGRESS|WON|DRAW), the ordered move checks
+│                        (ADR-0003), typed rule exceptions (occupied, off-board, out of turn, game over,
+│                        sequence conflict) + GameNotFound
+├── app/                 CreateGame, SubmitMove, GetGame, ExpireGames use cases; port GameRepository
+├── adapters/in/web/     GameController + request/response DTOs; one @RestControllerAdvice → RFC 9457
+├── adapters/out/memory/ InMemoryGameRepository (ConcurrentHashMap, compute per game)
+└── config/              EngineProperties (retention), Clock bean, retention schedule
+
+session-service/src/main/java/com/tictactoe/session/
+├── domain/              Session (aggregate: id, strategy per player, SimulationState CREATED|RUNNING|FINISHED|ERRORED,
+│                        gameId, confirmed moves, last board + game status, error reason, timestamps),
+│                        ConfirmedMove, ErrorReason, RetryBudget (ADR-0005), typed exceptions
+│                        (unknown strategy, session limit reached, already started, session not found)
+│   └── strategy/        Strategy interface, RandomStrategy, RuleBasedStrategy, StrategyCatalog (the offered list)
+├── app/                 CreateSession, StartSimulation, GetSession, ExpireSessions use cases;
+│                        SimulationRunner (the per-session loop, ADR-0004); SessionFeed (per-session subscriber
+│                        registry + lock, ADR-0006); ports SessionRepository, EnginePort, Pacer, FeedSubscriber
+├── adapters/in/web/     SessionController (create, start, details), SessionStreamController (SSE: wraps SseEmitter
+│                        as a FeedSubscriber), DTOs, one @RestControllerAdvice → RFC 9457
+├── adapters/out/engine/ EngineClient (RestClient with timeouts) → maps responses to Confirmed | Refused(rule) |
+│                        GameLost | Unavailable
+├── adapters/out/memory/ InMemorySessionRepository (ConcurrentHashMap, compute per session)
+└── config/              EngineProperties (exists), SimulationProperties (pace, retry, timeouts, session limit,
+                         retention, heartbeat), virtual-thread executor, Clock, retention schedule
+session-service/src/main/resources/static/index.html   the game page (ADR-0002)
 ```
 
-**C4 Container (L2):** <!-- syntax → references/c4-mermaid-syntax.md. Real names, no <placeholder> stubs. ONE Container per declared target_surface (frontmatter); the web container below is one example surface. -->
+**C4 Container (L2):** <!-- one Container per declared target_surface: engine-service + session-service (backend-service), Game page (web-frontend) -->
 
 ```mermaid
 C4Container
-    title <feature> — Containers
+    title auto-play-game - Containers
 
-    Person(actor, "<Actor>")
+    Person(viewer, "demo viewer", "Picks strategies, presses Start, watches")
+    Person(reviewer, "hiring reviewer", "Inspects session details and engine game state")
 
-    Container_Boundary(app, "<Our system>") {
-        Container(web, "<Web/UI>", "<technology>", "<purpose>")
-        Container(api, "<API/handler>", "<technology>", "<purpose>")
-        ContainerDb(db, "<Datastore>", "<technology>", "<purpose>")
+    Container_Boundary(ttt, "Distributed Tic Tac Toe") {
+        Container(page, "Game page", "Static HTML + vanilla JS, EventSource", "web-frontend: starts a session, renders confirmed moves live; served by session-service")
+        Container(session, "session-service", "Java 21, Spring Boot 4 MVC, virtual threads, port 8080", "backend-service: sessions, strategies, background simulation, retry, SSE feed")
+        ContainerDb(sessionStore, "Session store", "In-process ConcurrentHashMap", "Sessions, confirmed move logs, simulation state")
+        Container(engine, "engine-service", "Java 21, Spring Boot 4 MVC, port 8081", "backend-service: games, sequenced idempotent move checks, win and draw")
+        ContainerDb(gameStore, "Game store", "In-process ConcurrentHashMap", "Games: applied moves, status, outcome")
     }
 
-    System_Ext(ext, "<External>", "<purpose>")
-
-    Rel(actor, web, "<interaction>", "<protocol>")
-    Rel(web, api, "<calls>")
-    Rel(api, db, "<reads/writes>", "<driver>")
-    Rel(api, ext, "<emits>", "<protocol>")
+    Rel(viewer, page, "Uses", "Desktop browser")
+    Rel(page, session, "Creates and starts a session; follows its live stream", "HTTP/JSON, text/event-stream")
+    Rel(reviewer, session, "Fetches session details", "HTTP/JSON")
+    Rel(reviewer, engine, "Fetches the engine's view of a game", "HTTP/JSON")
+    Rel(session, sessionStore, "Reads and writes, atomic per session")
+    Rel(session, engine, "Creates a game, submits sequenced moves", "HTTP/JSON, timeouts + bounded retry")
+    Rel(engine, gameStore, "Reads and writes, atomic per game")
 ```
 
 ## 6. Runtime view
