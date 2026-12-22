@@ -101,7 +101,7 @@ Traceability:
 
 **Given** a demo viewer on the game page has chosen the rule-based strategy for X and the random strategy for O
 **When** the demo viewer presses Start
-**Then** the system creates a new session with those strategies straight away, the page starts following that session without waiting for the game to finish, and, at the default pace, the first confirmed move appears within 2 seconds
+**Then** the system creates a new session with those strategies and starts its simulation straight away (creating a session and starting its simulation are two distinct steps; Start performs both), the page starts following that session without waiting for the game to finish, and, at the default pace, the first confirmed move appears within 2 seconds
 
 ### AC-02 (US-01) — error
 
@@ -131,13 +131,25 @@ Traceability:
 
 **Given** a session has confirmed moves 1 to N and a demo viewer reloads the page or reconnects
 **When** the page reconnects to that session
-**Then** the board and the move log show confirmed moves 1 to N in order with no gaps or duplicates and then continue live; if the session has already finished, the demo viewer sees the final board and result and no further updates arrive
+**Then** the board and the move log show confirmed moves 1 to N in order with no gaps or duplicates and then continue live; if the session has already finished, the demo viewer sees the final board and result and no further updates arrive; if the session has errored, the demo viewer sees the last confirmed board and the same plain-language error reason, and no further updates arrive. A reload keeps following the same session, and the session's page link opens the same session in another tab
 
 ### AC-07 (US-04) — error
 
-**Given** a session is running and the engine stays unreachable beyond the retry budget
+**Given** a session is running and the engine stays unreachable beyond the per-move retry budget (§6 Retry tolerance)
 **When** the session cannot get its next move confirmed
 **Then** the session ends as errored, the demo viewer sees a plain-language reason live, the board stays at the last confirmed move, and no move is made up on a player's behalf
+
+### AC-07b (US-04) — error: the engine refuses a move
+
+**Given** a session is running
+**When** the engine refuses the session's move under a game rule or a move-number rule
+**Then** the session ends as errored at once (no retry), the demo viewer sees the broken rule named in plain language live, the board stays at the last confirmed move, and the strategy is never asked for a different move under the same move number; a failure of the engine itself (no connection, no answer in time, an internal engine failure) is not a refusal and is retried within the retry budget (AC-07, AC-08)
+
+### AC-07c (US-04) — error: engine unavailable at Start
+
+**Given** the engine is unreachable
+**When** a demo viewer presses Start
+**Then** the session is still created and its simulation started straight away and the page follows it; once the retry budget is spent the session ends as errored and the demo viewer is told live "the game engine is unavailable", with no move shown
 
 ### AC-08 (US-04) — error: transient outage
 
@@ -161,42 +173,42 @@ Traceability:
 
 **Given** a game has already been won or drawn
 **When** a further move is submitted for that game
-**Then** the engine refuses it, explaining that the game is already over, and the board and outcome are unchanged
+**Then** the engine refuses it, explaining that the game is already over, and the board and outcome are unchanged; an identical retry of a move that was already applied — including the move that ended the game — is not a further move and receives its original confirmation (AC-13), so only move numbers above the last confirmed one are refused as "game over"
 
 ### AC-12 (US-05) — cross-context
 
 **Given** a session is playing its game through the engine
 **When** a move is proposed by an automated player's strategy
-**Then** the session records and shows the move only after the engine confirms it, the status shown always equals the engine's status, and once the engine declares a win or draw the session finishes and makes no further moves
+**Then** the session records and shows the move only after the engine confirms it, the game status shown (in progress / won / draw) always equals the engine's game status, the session's simulation state (created / running / finished / errored) is shown separately and for an errored session may legitimately differ from the game status, and once the engine declares a win or draw the session finishes and makes no further moves
 
 ### AC-13 (US-06) — domain invariant: a move number is applied at most once
 
-**Given** move N was applied by the engine but its confirmation was lost to a timeout
-**When** the session sends the same move N again (same player, same cell)
-**Then** the engine applies it only once, the retry receives the same confirmation as the original, and the session records move N exactly once
+**Given** a game whose last confirmed move is N, and move K (K ≤ N) was applied by the engine but its confirmation was lost to a timeout
+**When** the session sends move K again with the same cell
+**Then** the engine applies it only once, the retry receives the original confirmation — the board and game status as they were right after move K — and the session records move K exactly once
 
 ### AC-14 (US-06) — domain invariant: moves are accepted once and in order
 
 **Given** a game whose last confirmed move is N
-**When** a move numbered N arrives with a different cell, or a move numbered higher than N+1 arrives
-**Then** the engine refuses it, naming the rule "each move number is accepted once and in order", and the board is unchanged
+**When** a move numbered N or lower arrives with a different cell from the one applied under that number, or a move numbered higher than N+1 arrives
+**Then** the engine refuses it, naming the rule "each move number is accepted once and in order", and the board is unchanged; the player of a move is fixed by its move number (odd numbers are X, even are O), so a move naming the other player is refused as out of turn (AC-10)
 
 ### AC-14b (US-06) — domain invariant: concurrent submissions
 
 **Given** a game whose last confirmed move is N
 **When** two submissions of move N+1 arrive at the same time
-**Then** exactly one of them takes effect and the board holds exactly one mark for move N+1
+**Then** exactly one of them takes effect and the board holds exactly one mark for move N+1; if the two submissions are identical, the other receives the same confirmation, and if they differ, the other is refused under "each move number is accepted once and in order"
 
 ### AC-15 (US-07) — happy path
 
 **Given** a session exists
 **When** a hiring reviewer asks for that session's details and, separately, for the engine's view of its game
-**Then** the reviewer sees the session's strategies, simulation state, board, status and full move history in order, and the engine's view shows the same board and status
+**Then** the reviewer sees the session's strategies, simulation state, the identifier of its game in the engine, board, game status and full move history in order, and the engine's view shows the same board and game status (for an errored session the engine may be at most one unconfirmed move ahead — §6 Integrity)
 
 ### AC-16 (US-09) — authorization
 
 **Given** a hiring reviewer or demo viewer does not know a session's identifier
-**When** they ask for a session using an unknown or mistyped identifier
+**When** they address a session in any way — asking for its details, following it live, or starting its simulation — using an unknown or mistyped identifier
 **Then** the response for an unknown, made-up, or retention-expired identifier is identical, reveals neither whether such a session ever existed nor any other session's data, and the system offers no way to list sessions
 
 ### AC-17 (US-09) — authorization
@@ -207,7 +219,7 @@ Traceability:
 
 ### AC-18 (US-07) — domain invariant: a session plays its game once
 
-**Given** a session whose game is already being simulated, has finished, or has errored
+**Given** a session whose simulation state is running, finished or errored (only a created session can be started)
 **When** a simulation of that session is requested again
 **Then** the system refuses, explaining that a session plays its game only once, and the existing game is untouched
 
@@ -221,13 +233,13 @@ Traceability:
 
 | Aspect | Target | Measurement |
 |---|---|---|
-| Game duration, healthy system | ≤ 15 s from Start to result (≤ 9 moves) at the default pace of ≈ 1 s per move; pace configurable 0.5–2 s (timing targets in §5 and §7 apply at the default pace) | system test asserts elapsed time per game |
+| Game duration, healthy system | ≤ 15 s from Start to result (≤ 9 moves) at the default pace of ≈ 1 s per move; pace configurable 0.5–2 s by the operator in the session service's configuration (the demo viewer does not choose it); the pace applies between moves only — move 1 is played as soon as the simulation starts (timing targets in §5 and §7 apply at the default pace) | system test asserts elapsed time per game |
 | Start responsiveness p95 (session created, not waiting for the game) | ≤ 300 ms | timing assertion in the session-service slice test |
 | Live delay p95 (engine confirmation → shown to a following viewer) | ≤ 500 ms | timestamps logged at confirmation and delivery; checked in the system test |
-| Concurrency | ≤ 100 running sessions (the 101st Start is refused); 0 cross-session move mixing with 20 parallel sessions | slice test running 20 sessions in parallel + a limit test |
-| Retry tolerance | engine outage ≤ 2 s per move → game continues; persistent failure → session errored ≤ 10 s after the first failed attempt | slice tests against a stubbed engine with injected delay/outage |
-| Integrity | 0 duplicate marks and 0 divergence between the session's move log and the engine's board, incl. retry-after-timeout and concurrent submissions | assertions in slice and system tests |
-| Retention of finished sessions | finished/errored sessions viewable ≥ 15 min after finishing, then may be removed | slice test with a controlled clock |
+| Concurrency | ≤ 100 sessions that are created or running (this is the running-session limit; the 101st Start is refused); 0 cross-session move mixing with 20 parallel sessions | slice test running 20 sessions in parallel + a limit test |
+| Retry tolerance | retry budget = 5 s per move, reset after each confirmed move; spent by: no connection, no answer within the call timeout, an internal engine failure; engine outage ≤ 5 s per move → game continues; longer → session errored ≤ 10 s after the first failed attempt; a rule refusal by the engine is never retried (AC-07b); the backoff curve is left to design | slice tests against a stubbed engine with injected delay/outage |
+| Integrity | 0 duplicate marks; 0 divergence between the session's move log and the engine's board for created, running and finished sessions, incl. retry-after-timeout and concurrent submissions; an errored session may trail the engine by at most one unconfirmed move | assertions in slice and system tests |
+| Retention of finished sessions | finished/errored sessions and their engine games viewable ≥ 15 min after finishing and removed ≤ 30 min after finishing; an engine game is kept at least as long as its session; a created session whose simulation is never started is removed after 15 min | slice tests with a controlled clock in both services |
 | Durability | none — a restart loses all sessions and games (accepted: in-memory state) | documented in the README |
 | Reviewer setup | 1 start command, 1 test command; full test suite ≤ 3 min on a developer laptop; no container runtime required | CI job duration + README |
 
@@ -248,11 +260,11 @@ Traceability:
 
 - **First-run success** — baseline: 0 runs; target: one person other than the author goes from a clean checkout to a finished game on the page using only the README in ≤ 10 min, before submission.
 - **Full-game test stability** — baseline: the test does not exist yet; target: the full automated game test across both services passes 20 of 20 consecutive CI runs, before submission.
-- **Failure-scenario coverage** — baseline: 0%; target: 100% of the error and invariant ACs (AC-02, 03, 04, 07, 08, 09, 10, 11, 13, 14, 14b, 16, 17, 18) have an automated test, before submission.
+- **Failure-scenario coverage** — baseline: 0%; target: 100% of the error and invariant ACs (AC-02, 03, 04, 06, 07, 07b, 07c, 08, 09, 10, 11, 13, 14, 14b, 16, 17, 18) have an automated test, before submission.
 - **Demo pacing** — baseline: n/a (new); target: median game duration across system-test runs at the default pace between 5 and 15 s, before submission.
 
 ## 8. Open questions
 
 - [ ] What is the submission deadline, and so how much time is there for polish? Default now: about one week. — owner: candidate (take-home author), due: before `sdd:tasks`
 - [ ] What exact pace between moves, and what exact priority order for the rule-based strategy? Default now: 1 s per move; win → block → take centre → take a corner → any empty cell. — owner: candidate (take-home author), due: before `sdd:design`
-- [ ] The repo conventions (CLAUDE.md, architecture-map) say a duplicate move number is rejected as a conflict, while AC-13 requires a retried identical move to be recognised as already applied. How should the conventions be updated? Default now: identical retry = same confirmation, a different cell under the same number = conflict. — owner: candidate (take-home author), due: before `sdd:design` (record as an ADR)
+- [ ] The repo conventions (CLAUDE.md, architecture-map) say a duplicate move number is rejected as a conflict, while AC-13 requires a retried identical move to be recognised as already applied. How should the conventions be updated? Default now: as AC-11/AC-13/AC-14/AC-14b now state — an identical retry of any applied move gets its original confirmation and is checked before the "game over" rule; a different cell under an applied number = conflict. — owner: candidate (take-home author), due: before `sdd:design` (record as an ADR)
