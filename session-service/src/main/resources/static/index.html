@@ -254,7 +254,8 @@
       li.textContent =
         "#" + move.seq + " " + move.player + " → row " + (move.cell.row + 1) + ", col " + (move.cell.col + 1);
       el("moves").append(li);
-      show(el("game-line"), "Game: " + gameText(move.gameStatus));
+      // On a winning move the mover is the winner; `finished` confirms it a moment later.
+      show(el("game-line"), "Game: " + gameText(move.gameStatus, move.player));
     }
 
     function finish(result) {

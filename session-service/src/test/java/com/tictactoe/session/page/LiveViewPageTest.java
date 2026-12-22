@@ -87,6 +87,20 @@ class LiveViewPageTest extends PageTestBase {
   }
 
   @Test
+  void theWinningMoveNamesTheWinnerBeforeFinishedArrives() throws Exception {
+    ScriptedSessionServer.Stream stream = follow(S1);
+
+    stream.move(1, "X", 0, 0, "IN_PROGRESS");
+    stream.move(2, "O", 1, 1, "IN_PROGRESS");
+    stream.move(3, "X", 0, 1, "IN_PROGRESS");
+    stream.move(4, "O", 2, 1, "IN_PROGRESS");
+    stream.move(5, "X", 0, 2, "WON");
+
+    assertThat(cell(0, 2)).hasText("X");
+    assertThat(page.locator("#game-line")).hasText("Game: X won");
+  }
+
+  @Test
   void aDrawSaysSoWithoutAHighlight() throws Exception {
     ScriptedSessionServer.Stream stream = follow(S1);
     int[][] cells = {{0, 0}, {0, 1}, {0, 2}, {1, 1}, {1, 0}, {1, 2}, {2, 1}, {2, 0}, {2, 2}};
