@@ -73,6 +73,12 @@
     <button id="start" type="button" disabled>Start Simulation</button>
   </section>
   <div id="start-notice" class="notice notice--error" role="alert" hidden></div>
+  <div id="session-notice" class="notice notice--error" role="alert" hidden></div>
+
+  <section id="unavailable" class="status" hidden>
+    <div class="notice notice--info" role="alert">This game can't be shown. It may have expired, or the link may be wrong.</div>
+    <button id="new-game" type="button">Start a new game</button>
+  </section>
 
   <section id="game" class="game">
     <div class="board" id="board" aria-label="Game board">
@@ -86,7 +92,7 @@
     </div>
   </section>
 
-  <div class="status">
+  <div class="status" id="status-panel">
     <div id="status" class="status-line">Loading strategies…</div>
     <div id="game-line" class="status-line" hidden></div>
     <div id="sim-line" class="status-line" hidden></div>
@@ -226,6 +232,7 @@
       });
       el("moves").replaceChildren(placeholder());
       el("moves-panel").hidden = false;
+      hide(el("session-notice"));
       hide(el("game-line"));
       hide(el("sim-line"));
       hide(el("conn-line"));
@@ -263,6 +270,37 @@
       hide(el("conn-line"));
     }
 
+    function failSession(reason) {
+      show(el("session-notice"), reason.message);
+      show(el("sim-line"), "Simulation: errored"); // the Game line keeps the engine's last status
+      stopFollowingStream();
+    }
+
+    // SCR-03: one view for every unknown, mistyped or expired id. It echoes nothing.
+    function showUnavailable() {
+      stopFollowingStream();
+      followedId = null;
+      for (const id of ["controls", "start-notice", "session-notice", "game", "status-panel"]) {
+        el(id).hidden = true;
+      }
+      el("unavailable").hidden = false;
+    }
+
+    function startNewGame() {
+      history.replaceState(null, "", location.pathname);
+      el("unavailable").hidden = true;
+      cells.forEach((cell) => {
+        cell.textContent = "";
+        cell.classList.remove("cell--win");
+      });
+      el("moves-panel").hidden = true;
+      for (const id of ["controls", "game", "status-panel"]) el(id).hidden = false;
+      hide(el("game-line"));
+      hide(el("sim-line"));
+      hide(el("conn-line"));
+      loadStrategies();
+    }
+
     function followSession(id) {
       stopFollowingStream();
       followedId = id;
@@ -283,14 +321,18 @@
       });
       stream.addEventListener("move", mine((e) => drawMove(JSON.parse(e.data))));
       stream.addEventListener("finished", mine((e) => finish(JSON.parse(e.data))));
+      stream.addEventListener("errored", mine((e) => failSession(JSON.parse(e.data))));
       stream.onerror = mine(() => {
-        if (stream.readyState === EventSource.CONNECTING && opened) {
+        if (stream.readyState === EventSource.CLOSED) {
+          showUnavailable(); // refused (404) before or on reconnect
+        } else if (opened) {
           show(el("conn-line"), "Connection lost — reconnecting…");
         }
       });
     }
 
     startButton.addEventListener("click", start);
+    el("new-game").addEventListener("click", startNewGame);
     const linked = new URLSearchParams(location.search).get("session");
     loadStrategies();
     if (linked) followSession(linked);
