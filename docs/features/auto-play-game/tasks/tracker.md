@@ -13,7 +13,7 @@
 | T06 | Implement the 5 s per-move RetryBudget with capped, jittered backoff | domain | candidate (take-home author) | S | — | done |
 | T07 | Call the engine through a RestClient adapter that classifies every outcome | infra | candidate (take-home author) | M | T04 | done |
 | T08 | Create, start and fetch sessions with an atomic running-session limit | app | candidate (take-home author) | M | T04, T05 | done |
-| T09 | Build the SessionFeed: replay-then-live fan-out under a per-session lock | app | candidate (take-home author) | M | T04 | todo |
+| T09 | Build the SessionFeed: replay-then-live fan-out under a per-session lock | app | candidate (take-home author) | M | T04 | done |
 | T10 | Run each session's game on a virtual thread: create, choose, submit, record, pace | app | candidate (take-home author) | M | T05, T07, T08, T09 | todo |
 | T11 | End a session honestly on engine failure: bounded retry, refusals, lost game | app | candidate (take-home author) | M | T06, T10 | todo |
 | T12 | Wire the session service: SimulationProperties, Clock, Random, Pacer and the virtual-thread executor | wiring | candidate (take-home author) | S | T11 | todo |
