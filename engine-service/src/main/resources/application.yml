@@ -4,6 +4,10 @@ spring:
   threads:
     virtual:
       enabled: true
+  jackson:
+    # additionalProperties: false on every request body (openapi.yaml)
+    deserialization:
+      fail-on-unknown-properties: true
 server:
   port: ${PORT:8081}
 management:
