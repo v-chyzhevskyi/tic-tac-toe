@@ -244,6 +244,22 @@ class SimulationRunnerTest {
     }
 
     @Test
+    void aRejectedRequestErrorsTheSessionAtOnceAsEngineUnavailableWithoutRetrying() {
+      engine.submitScript.add(() -> new EngineOutcome.Rejected(400));
+      Session session = createSession.execute("rule-based", "random");
+
+      startSimulation.execute(session.id());
+
+      Session done = repository.findById(session.id()).orElseThrow();
+      assertThat(done.state()).isEqualTo(SimulationState.ERRORED);
+      assertThat(done.error().kind())
+          .isEqualTo(com.tictactoe.session.domain.ErrorReason.Kind.ENGINE_UNAVAILABLE);
+      assertThat(done.error().rule()).isNull();
+      assertThat(engine.submits).hasSize(1);
+      assertThat(pauses).isEmpty();
+    }
+
+    @Test
     void aLostGameMidwayErrorsTheSessionAndKeepsTheLastConfirmedBoard() {
       Session session = createSession.execute("rule-based", "rule-based");
       engine.outageAtSeq.clear();

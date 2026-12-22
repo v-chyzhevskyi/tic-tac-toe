@@ -146,6 +146,7 @@ public class SimulationRunner implements SimulationLauncher {
           ErrorReason.ruleRefused(rule, message);
       case EngineOutcome.GameLost lost -> ErrorReason.gameLost();
       case EngineOutcome.Unavailable unavailable -> ErrorReason.engineUnavailable();
+      case EngineOutcome.Rejected rejected -> ErrorReason.engineUnavailable();
       case EngineOutcome.Created created ->
           throw new IllegalStateException("not a failure: " + created);
       case EngineOutcome.Confirmed confirmed ->

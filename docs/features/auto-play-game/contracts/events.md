@@ -79,9 +79,9 @@ data: {"kind":"RULE_REFUSED","message":"That cell is already taken.","rule":"urn
 
   | `kind` | Cause | `message` | `rule` |
   |---|---|---|---|
-  | `ENGINE_UNAVAILABLE` | retry budget spent: no connection, timeout, or 5xx (AC-07, AC-07c) | "The game engine is unavailable." | null |
+  | `ENGINE_UNAVAILABLE` | retry budget spent: no connection, timeout, or 5xx (AC-07, AC-07c); or, at once and without retry, the engine rejected the session's request itself: any other 4xx (a malformed move, or any 4xx to create a game) | "The game engine is unavailable." | null |
   | `GAME_LOST` | engine answered 404 `game.not_found` (AC-09) | "The game engine lost this game." | null |
-  | `RULE_REFUSED` | engine answered 409 / 422 (AC-07b) | the engine Problem's `detail` | the engine Problem's `type` |
+  | `RULE_REFUSED` | engine answered 409 / 422 to a move (AC-07b); an unreadable Problem body gives "The game engine refused the move." and `about:blank` | the engine Problem's `detail` | the engine Problem's `type` |
 - **Origin:** Critical flow 2 → the three `errored` branches. Flow 5 → "errored event (the game engine is
   unavailable)". Critical flow 3 → "errored event with the same reason, then the stream closes".
 

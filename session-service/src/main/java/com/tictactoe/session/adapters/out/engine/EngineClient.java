@@ -61,7 +61,7 @@ public class EngineClient implements EnginePort {
                 return new EngineOutcome.Created(
                     Objects.requireNonNull(Objects.requireNonNull(game).id()));
               }
-              return failure(status, response.bodyTo(ProblemDto.class), false);
+              return failure(status, readProblem(response), false);
             }));
   }
 
@@ -103,21 +103,31 @@ public class EngineClient implements EnginePort {
     }
   }
 
+  /**
+   * Classifies a non-2xx answer. On a move: 404 is a lost game, 409 / 422 a refusal under a game
+   * rule. Any other 4xx (a malformed move, or any 4xx to create a game) means the engine rejected
+   * the request itself, which a retry cannot fix. 5xx and anything else is unavailability.
+   */
   private static EngineOutcome failure(HttpStatusCode status, ProblemDto problem, boolean move) {
     int code = status.value();
     if (move && code == 404) {
       return new EngineOutcome.GameLost();
     }
-    if (code == 400 || code == 409 || code == 422 || (status.is4xxClientError() && !move)) {
+    if (move && (code == 409 || code == 422)) {
       String type = problem == null || problem.type() == null ? "about:blank" : problem.type();
       String detail =
           problem == null || problem.detail() == null
               ? "The game engine refused the move."
               : problem.detail();
-      if (code == 400) {
-        log.error("Engine refused a malformed request from the session: {}", detail);
-      }
       return new EngineOutcome.Refused(type, detail);
+    }
+    if (status.is4xxClientError()) {
+      log.error(
+          "Engine rejected the session's {} request with {}: {}",
+          move ? "move" : "create-game",
+          code,
+          problem == null ? "no readable problem" : problem.detail());
+      return new EngineOutcome.Rejected(code);
     }
     return new EngineOutcome.Unavailable("engine answered " + code);
   }

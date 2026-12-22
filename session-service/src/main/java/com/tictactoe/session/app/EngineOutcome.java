@@ -18,6 +18,13 @@ public sealed interface EngineOutcome {
   /** The engine does not know the game (404). */
   record GameLost() implements EngineOutcome {}
 
+  /**
+   * The engine rejected the request itself (a 4xx that is no game rule and no lost game: a
+   * malformed move, or any 4xx to create a game). The same request would be rejected again, so it
+   * is not retried; the session ends as engine unavailable.
+   */
+  record Rejected(int status) implements EngineOutcome {}
+
   /** No connection, no answer in time, an internal engine failure or an unreadable answer. */
   record Unavailable(String reason) implements EngineOutcome {}
 

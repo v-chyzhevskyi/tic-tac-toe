@@ -151,14 +151,52 @@ class EngineClientTest {
   }
 
   @Test
-  void aMalformedRequestIsARefusalToo() {
+  void aMalformedMoveRequestIsRejectedNotRefusedAndNotRetryable() {
     stubProblem(
         400,
         "urn:tictactoe:problem:invalid-request",
         "The move must have a move number of 1 or more, a player and a cell.");
 
+    EngineOutcome outcome = client.submitMove(GAME, 1, Player.X, new Cell(0, 0));
+
+    assertThat(outcome).isEqualTo(new EngineOutcome.Rejected(400));
+    assertThat(outcome.retryable()).isFalse();
+  }
+
+  @Test
+  void anyClientErrorToCreateAGameIsRejectedEvenWithAnUnreadableBody() {
+    engine.stubFor(
+        post("/api/v1/games")
+            .willReturn(
+                aResponse()
+                    .withStatus(404)
+                    .withHeader("Content-Type", "text/html")
+                    .withBody("<html>Not Found</html>")));
+    assertThat(client.createGame()).isEqualTo(new EngineOutcome.Rejected(404));
+
+    engine.stubFor(
+        post("/api/v1/games")
+            .willReturn(
+                aResponse()
+                    .withStatus(400)
+                    .withHeader("Content-Type", PROBLEM)
+                    .withBody(
+                        "{\"type\":\"urn:tictactoe:problem:invalid-request\",\"status\":400}")));
+    assertThat(client.createGame()).isEqualTo(new EngineOutcome.Rejected(400));
+  }
+
+  @Test
+  void anUnreadableRefusalBodyStillRefusesTheMoveWithAGenericMessage() {
+    engine.stubFor(
+        post(MOVES)
+            .willReturn(
+                aResponse()
+                    .withStatus(422)
+                    .withHeader("Content-Type", "text/html")
+                    .withBody("<html>nope</html>")));
+
     assertThat(client.submitMove(GAME, 1, Player.X, new Cell(0, 0)))
-        .isInstanceOf(EngineOutcome.Refused.class);
+        .isEqualTo(new EngineOutcome.Refused("about:blank", "The game engine refused the move."));
   }
 
   @Test
