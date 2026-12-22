@@ -36,6 +36,17 @@ final class FakeEngine implements EnginePort {
   final List<Confirmation> applied = new ArrayList<>();
   int creates;
 
+  /** The engine answers Unavailable to every call that starts before this instant. */
+  java.time.Instant downUntil = java.time.Instant.MIN;
+
+  /** An outage that begins with the first submit of a given seq. */
+  final java.util.Map<Integer, Duration> outageAtSeq = new java.util.HashMap<>();
+
+  /** The engine applies this seq but its answer is lost (Unavailable) the first time. */
+  Integer loseConfirmationOfSeq;
+
+  final List<java.time.Instant> attemptStarts = new ArrayList<>();
+
   /** When set, the engine rules this status on that move instead of computing it. */
   Integer forcedEndSeq;
 
@@ -49,14 +60,33 @@ final class FakeEngine implements EnginePort {
   @Override
   public EngineOutcome createGame() {
     creates++;
+    attemptStarts.add(clock.instant());
+    boolean down = clock.instant().isBefore(downUntil);
     clock.advance(callDuration);
+    if (down) {
+      return new EngineOutcome.Unavailable("down");
+    }
     return createScript.isEmpty() ? new EngineOutcome.Created(GAME_ID) : createScript.poll().get();
   }
 
   @Override
   public EngineOutcome submitMove(UUID gameId, int seq, Player player, Cell cell) {
     submits.add(new Call(seq, player, cell));
+    attemptStarts.add(clock.instant());
+    Duration outage = outageAtSeq.remove(seq);
+    if (outage != null) {
+      downUntil = clock.instant().plus(outage);
+    }
+    boolean down = clock.instant().isBefore(downUntil);
     clock.advance(callDuration);
+    if (down) {
+      return new EngineOutcome.Unavailable("down");
+    }
+    if (loseConfirmationOfSeq != null && loseConfirmationOfSeq == seq) {
+      loseConfirmationOfSeq = null;
+      apply(seq, player, cell);
+      return new EngineOutcome.Unavailable("read timeout");
+    }
     if (!submitScript.isEmpty()) {
       return submitScript.poll().get();
     }

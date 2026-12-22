@@ -151,4 +151,162 @@ class SimulationRunnerTest {
 
     assertThat(repository.activeCount()).isZero();
   }
+
+  @org.junit.jupiter.api.Nested
+  class EngineFailures {
+
+    @Test
+    void engineDownAtStartErrorsTheSessionOnceTheCreateBudgetIsSpent() {
+      engine.downUntil = java.time.Instant.MAX;
+      Session session = createSession.execute("random", "random");
+      SessionFeedTest.Recorder recorder = follow(session.id());
+
+      startSimulation.execute(session.id());
+
+      Session done = repository.findById(session.id()).orElseThrow();
+      assertThat(done.state()).isEqualTo(SimulationState.ERRORED);
+      assertThat(done.error())
+          .isEqualTo(com.tictactoe.session.domain.ErrorReason.engineUnavailable());
+      assertThat(done.gameId()).isNull();
+      assertThat(done.confirmedMoves()).isEmpty();
+      assertThat(done.gameStatus()).isEqualTo(GameStatus.IN_PROGRESS);
+      java.time.Instant first = engine.attemptStarts.getFirst();
+      assertThat(engine.attemptStarts.getLast()).isEqualTo(first.plusSeconds(5));
+      assertThat(Duration.between(first, done.endedAt()))
+          .isLessThanOrEqualTo(Duration.ofMillis(6500));
+      assertThat(engine.submits).isEmpty();
+      assertThat(recorder.events)
+          .containsExactly(
+              new FeedEvent.Errored(com.tictactoe.session.domain.ErrorReason.engineUnavailable()));
+      assertThat(repository.activeCount()).isZero();
+    }
+
+    @Test
+    void aShortOutageIsAbsorbedAndTheRetryIsTheIdenticalMove() {
+      engine.outageAtSeq.put(3, Duration.ofSeconds(4));
+
+      Session done = startAndRun("rule-based", "rule-based");
+
+      assertThat(done.state()).isEqualTo(SimulationState.FINISHED);
+      assertThat(done.error()).isNull();
+      assertThat(done.confirmedMoves()).hasSize(9);
+      List<FakeEngine.Call> seq3 = engine.submits.stream().filter(c -> c.seq() == 3).toList();
+      assertThat(seq3).hasSizeGreaterThan(1);
+      assertThat(seq3).allMatch(c -> c.equals(seq3.getFirst()));
+    }
+
+    @Test
+    void anOutageOfExactlyTheBudgetIsStillAbsorbed() {
+      engine.outageAtSeq.put(2, Duration.ofSeconds(5));
+
+      Session done = startAndRun("rule-based", "rule-based");
+
+      assertThat(done.state()).isEqualTo(SimulationState.FINISHED);
+    }
+
+    @Test
+    void aLostConfirmationIsRecoveredByTheIdenticalRetryAndRecordedOnce() {
+      engine.loseConfirmationOfSeq = 2;
+      Session session = createSession.execute("rule-based", "rule-based");
+      SessionFeedTest.Recorder recorder = follow(session.id());
+
+      startSimulation.execute(session.id());
+
+      Session done = repository.findById(session.id()).orElseThrow();
+      assertThat(done.state()).isEqualTo(SimulationState.FINISHED);
+      assertThat(done.confirmedMoves()).hasSize(engine.applied.size());
+      assertThat(engine.submits.stream().filter(c -> c.seq() == 2)).hasSize(2);
+      assertThat(recorder.moveSeqs()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9);
+    }
+
+    @Test
+    void aRefusalErrorsTheSessionAtOnceNamingTheRule() {
+      engine.submitScript.add(() ->
+          new EngineOutcome.Refused(
+              "urn:tictactoe:problem:cell-occupied", "That cell is already taken."));
+      Session session = createSession.execute("rule-based", "random");
+      SessionFeedTest.Recorder recorder = follow(session.id());
+
+      startSimulation.execute(session.id());
+
+      Session done = repository.findById(session.id()).orElseThrow();
+      assertThat(done.state()).isEqualTo(SimulationState.ERRORED);
+      assertThat(done.error().kind())
+          .isEqualTo(com.tictactoe.session.domain.ErrorReason.Kind.RULE_REFUSED);
+      assertThat(done.error().rule()).isEqualTo("urn:tictactoe:problem:cell-occupied");
+      assertThat(done.error().message()).isEqualTo("That cell is already taken.");
+      assertThat(engine.submits).hasSize(1);
+      assertThat(done.confirmedMoves()).isEmpty();
+      assertThat(done.gameId()).isEqualTo(FakeEngine.GAME_ID);
+      assertThat(recorder.events).containsExactly(new FeedEvent.Errored(done.error()));
+      assertThat(pauses).isEmpty();
+    }
+
+    @Test
+    void aLostGameMidwayErrorsTheSessionAndKeepsTheLastConfirmedBoard() {
+      Session session = createSession.execute("rule-based", "rule-based");
+      engine.outageAtSeq.clear();
+      SessionFeedTest.Recorder recorder = follow(session.id());
+      // moves 1 and 2 confirm normally, then the engine forgets the game
+      engine.submitScript.add(() ->
+          new EngineOutcome.Confirmed(
+              engine.apply(1, Player.X, new com.tictactoe.session.domain.Cell(1, 1))));
+      engine.submitScript.add(() ->
+          new EngineOutcome.Confirmed(
+              engine.apply(2, Player.O, new com.tictactoe.session.domain.Cell(0, 0))));
+      engine.submitScript.add(EngineOutcome.GameLost::new);
+
+      startSimulation.execute(session.id());
+
+      Session done = repository.findById(session.id()).orElseThrow();
+      assertThat(done.state()).isEqualTo(SimulationState.ERRORED);
+      assertThat(done.error()).isEqualTo(com.tictactoe.session.domain.ErrorReason.gameLost());
+      assertThat(done.confirmedMoves()).hasSize(2);
+      assertThat(done.lastBoard()).isEqualTo(engine.applied.get(1).board());
+      assertThat(done.gameStatus()).isEqualTo(GameStatus.IN_PROGRESS);
+      assertThat(engine.submits).hasSize(3);
+      assertThat(recorder.moveSeqs()).containsExactly(1, 2);
+      assertThat(recorder.events.getLast())
+          .isEqualTo(new FeedEvent.Errored(com.tictactoe.session.domain.ErrorReason.gameLost()));
+    }
+
+    @Test
+    void aLongOutageMidGameErrorsTheSessionWithinTheBound() {
+      engine.outageAtSeq.put(3, Duration.ofSeconds(30));
+
+      Session done = startAndRun("rule-based", "rule-based");
+
+      assertThat(done.state()).isEqualTo(SimulationState.ERRORED);
+      assertThat(done.error())
+          .isEqualTo(com.tictactoe.session.domain.ErrorReason.engineUnavailable());
+      assertThat(done.confirmedMoves()).hasSize(2);
+      java.time.Instant firstFailure =
+          engine.attemptStarts.get(engine.creates + 2); // create + moves 1, 2, then the first seq 3
+      assertThat(engine.attemptStarts.getLast()).isEqualTo(firstFailure.plusSeconds(5));
+      assertThat(Duration.between(firstFailure, done.endedAt()))
+          .isLessThanOrEqualTo(Duration.ofMillis(6500));
+      assertThat(engine.submits.stream().filter(c -> c.seq() > 3)).isEmpty();
+    }
+
+    @Test
+    void theBudgetResetsAfterEachConfirmedMove() {
+      engine.outageAtSeq.put(2, Duration.ofSeconds(4));
+      engine.outageAtSeq.put(3, Duration.ofSeconds(4));
+      engine.outageAtSeq.put(4, Duration.ofSeconds(4));
+
+      Session done = startAndRun("rule-based", "rule-based");
+
+      assertThat(done.state()).isEqualTo(SimulationState.FINISHED);
+    }
+
+    @Test
+    void theCreateBudgetIsSeparateFromTheMoveBudget() {
+      engine.downUntil = clock.instant().plusSeconds(4);
+      engine.outageAtSeq.put(1, Duration.ofSeconds(4));
+
+      Session done = startAndRun("random", "random");
+
+      assertThat(done.state()).isEqualTo(SimulationState.FINISHED);
+    }
+  }
 }
