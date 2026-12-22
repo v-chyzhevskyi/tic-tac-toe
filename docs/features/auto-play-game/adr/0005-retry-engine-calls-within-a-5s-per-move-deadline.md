@@ -35,7 +35,7 @@ The session calls the engine to create a game and to submit each move. The spec 
 
 - **Timeouts:** connect 500 ms, read 1 s (set on the `RestClient`).
 - **Retried:** connection failure, a read timeout, any 5xx. **Not retried:** 409 / 422, which end the session as errored at once and name the broken rule from the engine's Problem Detail, and 404, which ends it with "the game engine lost this game" (AC-09).
-- **Budget:** the deadline is the start of the first failed attempt + 5 s. Backoff starts at 100 ms, doubles, is capped at 1 s, and uses full jitter (a random wait between 0 and the current step, so 100 sessions do not retry in lockstep). No attempt starts after the deadline. The last attempt therefore ends by deadline + 1.5 s, and the session is errored ≤ 6.5 s after the first failed attempt, inside the 10 s limit.
+- **Budget:** the deadline is the start of the first failed attempt + 5 s. Backoff starts at 100 ms, doubles, is capped at 1 s, and uses full jitter (a random wait between 0 and the current step, so 100 sessions do not retry in lockstep). If the next backoff wait would pass the deadline, it is shortened so that **a final attempt always starts exactly at the deadline**, and no attempt starts after it. An outage of ≤ 5 s from the first failed attempt is therefore always absorbed. The last attempt ends by deadline + 1.5 s, and the session is errored ≤ 6.5 s after the first failed attempt, inside the 10 s limit.
 - **Reset:** the budget resets after each confirmed move and applies separately to the create-game call.
 
 All numbers live in `@ConfigurationProperties` in `session/config`. A library thinks in attempt counts, and fitting "5 s since the first failure, reset per move" onto one would mean tuning or wrapping it. The test with a controlled clock is simpler against our own small class.
@@ -48,7 +48,7 @@ All numbers live in `@ConfigurationProperties` in `session/config`. A library th
 
 **Negative**
 - About 60 lines of our own retry code to maintain.
-- An outage that ends inside the final backoff step (≤ 1 s before the deadline) can still end the session as errored. Slice tests use outages clearly inside (≈ 3 s) and outside (≈ 7 s) the budget.
+- The deadline-clamped final attempt is a boundary that is easy to get wrong. A slice test pins it with an outage that ends just before the deadline, next to outages clearly inside (≈ 3 s) and outside (≈ 7 s) the budget.
 - Game creation has no replay. A create call that times out after the engine created the game leaves an orphan game in the engine, which retention removes (§8, §11).
 
 **Neutral**

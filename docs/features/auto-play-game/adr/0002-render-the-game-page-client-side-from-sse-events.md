@@ -26,11 +26,11 @@ ADR-0001 declares a web-frontend surface. The page must start a session, follow 
 ## Considered options
 
 1. **Static page with vanilla JS.** `session-service/src/main/resources/static/index.html` uses `fetch` to create and start a session and the browser's `EventSource` to receive JSON events (`move`, `finished`, `errored`), and renders the board, move log, game status and simulation state itself.
-2. **Server-rendered page.** A server-side template engine (Thymeleaf) renders the page, and the SSE stream carries ready-made HTML fragments that a few lines of JS insert into the page.
+2. **Server-rendered page.** A server-side template engine (Thymeleaf) renders the page, and the SSE stream carries ready-made HTML fragments that a few lines of JS insert into the page. Choosing it would mean overriding the repo's UI convention ("one static `index.html` with inline CSS/JS", set by `survey` for this very feature, with no ADR behind it). That override is counted as a cost of this option.
 
 ## Decision outcome
 
-**Chosen:** option 1. It needs no new dependency and matches the repo convention. It also keeps the event stream machine-readable, so the same events drive the page, the system test and the live-delay measurement. Option 2 would add a template engine and turn the stream into presentation markup, which makes the session-service contract harder to test and to reuse.
+**Chosen:** option 1. It needs no new dependency and matches the repo convention. It also keeps the event stream machine-readable, so the same events drive the page, the system test and the live-delay measurement. Option 2 would override that convention, add a template engine and turn the stream into presentation markup, which makes the session-service contract harder to test and to reuse.
 
 ## Consequences
 
