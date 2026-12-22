@@ -15,27 +15,24 @@ target_surfaces: []  # filled in §4 — subset of: backend-service | web-fronte
 
 ## 1. Introduction and goals
 
-<!-- 🎯 Why: durable memory of «what + the three dominant qualities + who cares». A year from
-     now nobody recalls which three qualities were critical for this system.
-     📋 Write: 1 ¶ intent + 3 lines of top-3 quality goals + a stakeholders table.
-     ¶4 is the override slot — critic `Override` resolutions emit «Decision override: <headline>
-     — rationale: <reason>» bullets here so downstream skills see the deliberate choice. -->
+**Intent.** Two independent Spring Boot services play a game of Tic Tac Toe against each other automatically, and a single static game page shows it live. The `engine-service` is the only authority on a game's board, turn and outcome. The `session-service` creates sessions, plays each session's game in the background at a watchable pace using each automated player's strategy, records only confirmed moves, and pushes them live to the page. The work is for the hiring reviewer, who judges the whole submission in one sitting, and for the demo viewer, who picks strategies, presses Start and watches (spec §1–§2).
 
-**Intent.** <One paragraph from spec §2 Goals — what we're building and for whom.>
+**Top quality goals (1-liners, in priority order; full scenarios in §10):**
 
-**Top-3 quality goals (1-liners; full scenarios in §10):**
+1. **Integrity: one owner of game state.** 0 duplicate marks and 0 divergence between the session's move log and the engine's board, including retry-after-timeout and concurrent submissions.
+2. **Honest, bounded failure.** An engine outage of ≤ 5 s per move is absorbed. A longer one ends the session as errored ≤ 10 s after the first failed attempt and is named live. A move is never made up on a player's behalf.
+3. **Live, recoverable watching.** Live delay p95 ≤ 500 ms. A reload or reconnect shows confirmed moves 1..N with no gaps or duplicates, then continues live.
+4. **One-sitting reviewability.** 1 start command, 1 test command, full test suite ≤ 3 min, no container runtime.
 
-1. <e.g. "Availability under partial failure of a downstream module">
-2. <e.g. "Read performance for the dashboard under data-scale growth">
-3. <e.g. "Recoverability with <30 min RTO">
+When goals conflict, the lower number wins. For example, a move is shown late rather than shown before the engine confirms it.
 
 **Stakeholders.**
 
 | Role | Interest | Sign-off owner? |
 |---|---|---|
-| <author role from glossary> | <feature usage> | No |
-| <consumer role from glossary> | <read usage> | No |
-| Tech Lead | SAD approval | Yes |
+| hiring reviewer | Reads the code, README and tests. Runs the system once. Checks that both services agree (US-05..US-09) | No |
+| demo viewer | Picks a strategy per automated player, presses Start, watches the game live (US-01..US-04) | No |
+| candidate (take-home author), acting as Architect / Tech Lead | Owns the design. Approves the SAD and its ADRs | Yes |
 
 <!-- Decision overrides (¶4) — populated by the critic resolution loop, empty otherwise. -->
 
