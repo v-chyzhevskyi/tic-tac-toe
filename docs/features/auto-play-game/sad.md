@@ -264,25 +264,34 @@ sequenceDiagram
 
 ## 7. Deployment view
 
-<!-- 🎯 Why: the TOPOLOGY DevOps must know without reading the deploy charts — how many replicas,
-     where the background worker lives, AT WHAT NUMBERS we scale.
-     📋 Write: 2–3 sentences on topology + monitoring + concrete threshold numbers.
-     📌 e.g. «500 authors → partition by quarter» (not «we'll think about scale later»).
-     🎯 N/A allowed for XS/S that reuses an existing deployment unit with no change.
-     Deployment-diagram scaffold → templates/deployment.md. -->
+Two JVM processes, **one instance each**. State is in memory, so neither service can be replicated (project ADR-0003). The simulation loops run inside the `session-service` process on virtual threads (ADR-0004), and there is no separate worker. There are two ways to run it:
 
-<Topology in 2–3 sentences. Where it runs, replicas, scaling thresholds.>
+- **Local, the primary path:** `./run.sh` builds both bootJars and starts `engine-service` on :8081 and then `session-service` on :8080, each one once its health is `UP`. It needs only a JDK. Ctrl+C stops both. The engine port is reachable from the host in this mode. That is an accepted limitation (spec §6.1, §11).
+- **Containerised, the alternative path, verified in CI only:** `docker compose up --build` runs the two images on one compose network. **Only `session-service` (8080) is published.** `engine-service` is reachable only on the compose network (`expose: 8081` instead of `ports: 8081:8081`), so a move cannot bypass the session (spec §6.1, AC-17). In this mode the hiring reviewer reads the engine's view of a game with `docker compose exec`, or uses the local run. The README says so. *(Change to `docker-compose.yml` → a `tasks` item.)*
+
+```mermaid
+flowchart LR
+    subgraph local["./run.sh (primary)"]
+        S1["session-service :8080<br/>page + API + simulation loops"] -->|"HTTP/JSON, ENGINE_BASE_URL"| E1["engine-service :8081"]
+    end
+    subgraph compose["docker compose (CI-verified)"]
+        S2["session container, published 8080"] -->|"compose network only"| E2["engine container, not published"]
+    end
+    B["desktop browser / reviewer shell"] --> S1
+    B -. "local run only" .-> E1
+    B --> S2
+```
 
 **Monitoring:**
-- <Metrics — e.g. `<metric_name>`>
-- <Alerts — e.g. «worker lag > 10 min → page on-call»>
-- <Tracing — e.g. spans on the request boundary>
+- **Health:** Actuator `/actuator/health` on both services, used by `run.sh` and the compose healthchecks.
+- **Logs:** SLF4J with `sessionId` / `gameId` in MDC. One INFO line per session transition (created, running, finished with the result, errored with the reason, plus the duration). One line per confirmed move with its `confirmedAt` time, and one per retry attempt with the failure kind.
+- **Live delay:** every `move` event carries `confirmedAt`. The system test compares it with the receipt time to check live delay p95 ≤ 500 ms (spec §6).
+- No metrics backend, tracing or alerting. Those would add infrastructure the reviewer does not need (spec §6 Reviewer setup).
 
 **Scaling thresholds:**
-- <e.g. comfortable in one table up to N rows/year>
-- <e.g. partition by quarter above N rows/year>
-
-<!-- For XS/S with no deployment change: <!-- N/A: reuses existing deployment unit, no infra change --> -->
+- At most **100** sessions that are created or running. The 101st Start is refused (spec §6 Concurrency, AC-03). Up to 100 sleeping virtual threads cost almost nothing.
+- Finished and errored sessions stay for 20 min (§8). Even if 100 games always run back to back (≈ 8 s each), that is ≈ 15 000 retained sessions of a few KB each, tens of MB of heap, within a default JVM.
+- Going beyond one instance needs an external store and sticky or broadcast SSE. That is out of scope for v1 and explained in the README (spec §3).
 
 ## 8. Crosscutting concepts
 
