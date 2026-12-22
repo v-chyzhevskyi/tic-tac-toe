@@ -262,6 +262,232 @@ sequenceDiagram
     end
 ```
 
+The flows below were added by the `sequences` stage to cover the remaining §5 ACs. They use the generic participant vocabulary (`<user>`, `<ui>`, `<service>`, `<data-store>`, `<client>`), qualified by the §5 container each one stands for. Every write carries a `persists <entity>` note for `data-model`.
+
+### Flow 4: Start is refused, or starts an independent session (US-01, AC-02, AC-03, AC-04; SCR-01, SCR-02)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as <user> demo viewer
+    participant UI as <ui> game page
+    participant SS as <service> session
+    participant SD as <data-store> sessions
+
+    Note over U,SS: Precondition: the game page is open with no session followed (SCR-01), or it follows session A (SCR-02)
+    U->>UI: chooses a strategy for X and for O, presses Start
+    UI->>SS: create a session with these strategies
+    alt a strategy is not on the offered list (AC-02)
+        SS-->>UI: refused, the offered strategies are listed
+        UI-->>U: same screen, the available strategies named, no session created
+    else both strategies are offered
+        SS->>SD: check the running-session limit and reserve a slot, in one atomic step
+        alt the limit of created and running sessions is reached (AC-03)
+            SD-->>SS: no free slot
+            SS-->>UI: refused, too many games are running
+            UI-->>U: same screen, try again shortly, no session created
+        else a slot is free
+            SD-->>SS: slot reserved
+            Note over SS,SD: persists Session B (id, strategies, state created, created-at)
+            SS-->>UI: session B created (state created)
+            UI->>SS: start the simulation of session B
+            SS->>SD: move session B from created to running, compare-and-set
+            Note over SS,SD: persists Session B (state running)
+            SS-->>UI: started, no wait for the game
+            UI-->>U: SCR-02 follows session B, the link names session B
+            Note over SS: session A, if any, plays on in its own loop, and none of its moves reach session B's feed (AC-04)
+        end
+    end
+    Note over U,SS: Postcondition: a refused Start leaves no session and keeps the page as it was, an accepted Start counts one more created-or-running session
+```
+
+### Flow 5: The engine is unavailable at Start (US-01, US-04, AC-07c; SCR-02)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as <user> demo viewer
+    participant UI as <ui> game page
+    participant SS as <service> session
+    participant SD as <data-store> sessions
+    participant ES as <service> engine
+
+    Note over U,ES: Precondition: the engine is unreachable
+    U->>UI: chooses strategies, presses Start
+    UI->>SS: create a session
+    SS->>SD: reserve a slot and store the session
+    Note over SS,SD: persists Session (state created)
+    SS-->>UI: session created
+    UI->>SS: start its simulation
+    SS->>SD: move the session from created to running
+    Note over SS,SD: persists Session (state running)
+    SS-->>UI: started, the page follows the session
+    UI->>SS: follow the session's live stream
+    SS-->>UI: no confirmed moves yet
+    SS->>ES: create a game
+    ES--xSS: no connection, or no answer within the call timeout
+    Note over SS,ES: the first failed attempt starts the 5 s retry budget, the create is retried with backoff and jitter
+    alt the engine answers within the budget
+        ES-->>SS: game created (game id)
+        SS->>SD: store the game id on the session
+        Note over SS,SD: persists Session (game id)
+        Note over SS: the game is played as in Critical flow 1
+    else the budget is spent
+        SS->>SD: end the session as errored and release its slot
+        Note over SS,SD: persists Session (state errored, reason engine unavailable, ended-at)
+        SS-->>UI: errored event (the game engine is unavailable)
+        UI-->>U: SCR-02 errored, no move shown, no further updates
+    end
+    Note over U,ES: Postcondition: Start was never refused, and no move exists that the engine did not confirm
+```
+
+### Flow 6: The engine checks a sequenced move (US-05, US-06, AC-09, AC-10, AC-11, AC-13, AC-14, AC-14b)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as <client> session loop or direct caller
+    participant ES as <service> engine
+    participant GD as <data-store> games
+
+    Note over C,ES: Precondition: the caller submits move number K, whose player is fixed by K (odd X, even O)
+    C->>ES: submit move K for player P at cell
+    ES->>GD: run the ordered checks on game G inside one atomic per-game update
+    Note over ES,GD: concurrent submissions to the same game run one after another here (AC-14b)
+    alt game G is unknown (AC-09)
+        GD-->>ES: no such game
+        ES-->>C: refused, unknown game
+    else move K is already applied with the same cell (AC-13)
+        GD-->>ES: the stored confirmation of move K
+        ES-->>C: the original confirmation, board and status right after move K, nothing applied again
+    else move K is already applied with a different cell (AC-14)
+        ES-->>C: refused, each move number is accepted once and in order
+    else the game is won or drawn and K is above the last confirmed move N (AC-11)
+        ES-->>C: refused, the game is already over
+    else K is above N plus 1 (AC-14)
+        ES-->>C: refused, each move number is accepted once and in order
+    else P is not the player of K, or the cell is occupied or off the board (AC-10)
+        ES-->>C: refused, the broken rule named in plain language
+    else every check passes
+        GD-->>ES: move K appended, board, status and outcome updated
+        Note over ES,GD: persists Game (applied move K with its confirmation, status, outcome, last-activity)
+        ES-->>C: confirmation (board, game status, winner and winning line if the game is over)
+    end
+    Note over C,ES: Postcondition: a refusal leaves board and outcome unchanged, each move number holds at most one mark, and of two simultaneous identical submissions both get the same confirmation
+```
+
+### Flow 7: A move is retried after its confirmation was lost (US-06, AC-13, AC-08)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant SS as <service> session
+    participant SD as <data-store> sessions
+    participant ES as <service> engine
+    participant GD as <data-store> games
+
+    Note over SS,ES: Precondition: a running session whose last confirmed move is K minus 1
+    SS->>ES: submit move K
+    ES->>GD: apply move K
+    Note over ES,GD: persists Game (applied move K with its confirmation)
+    ES--xSS: the confirmation is lost, no answer within the call timeout
+    Note over SS: the retry budget for move K starts, and the strategy is not asked for another cell
+    SS->>ES: submit the identical move K again, after backoff
+    ES->>GD: find move K already applied with the same cell
+    GD-->>ES: the stored confirmation of move K
+    ES-->>SS: the original confirmation, nothing applied twice
+    SS->>SD: record confirmed move K, keyed by its move number
+    Note over SS,SD: persists ConfirmedMove K (seq, player, cell, confirmed-at) and the session's last board and game status
+    SS->>SS: publish move K to the session feed
+    Note over SS,GD: Postcondition: one mark for move K in the engine, one row for move K in the session log, and the viewer saw no error
+```
+
+### Flow 8: A reviewer inspects a session and its game (US-07, US-09, AC-15, AC-16, AC-18)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as <client> hiring reviewer
+    participant SS as <service> session
+    participant SD as <data-store> sessions
+    participant ES as <service> engine
+    participant GD as <data-store> games
+
+    Note over C,SS: Precondition: the reviewer holds a session id, from the page link or the create response
+    C->>SS: get the details of the session
+    SS->>SD: look up the session by id
+    alt the id is unknown, made up or past retention (AC-16)
+        SD-->>SS: not found
+        SS-->>C: the one unknown-session response, identical for every such id, with no id echoed
+    else the session exists
+        SD-->>SS: the session
+        SS-->>C: strategies, simulation state, game id, board, game status, confirmed moves in order
+        opt the session has a game id
+            C->>ES: get the game with that id
+            ES->>GD: look up the game by id
+            GD-->>ES: the game
+            ES-->>C: board and game status, equal to the session's (an errored session may trail by one unconfirmed move)
+        end
+    end
+    opt the reviewer asks to start the simulation again (AC-16, AC-18)
+        C->>SS: start the simulation of the session
+        SS->>SD: compare-and-set the state from created to running
+        alt the id is unknown, made up or past retention
+            SS-->>C: the same unknown-session response
+        else the session is already running, finished or errored
+            SD-->>SS: state is not created, nothing changed
+            SS-->>C: refused, a session plays its game only once, the game is untouched
+        end
+    end
+    Note over C,ES: Postcondition: reading changes nothing, and no response tells an expired session from one that never existed
+```
+
+### Coverage: user stories and acceptance criteria → flows
+
+| User story | Realised by |
+|---|---|
+| US-01 Start an automated game | Critical flow 1, Flow 4, Flow 5 |
+| US-02 Watch the game unfold live | Critical flow 1 |
+| US-03 Catch up after reconnecting | Critical flow 3 |
+| US-04 See failures honestly | Critical flow 2, Flow 5 |
+| US-05 Trust the engine's rulings | Flow 6 (the session side of AC-12 is in Critical flow 1) |
+| US-06 Survive timeouts without corruption | Flow 7, Flow 6 |
+| US-07 Inspect session and game state | Flow 8 |
+| US-08 Run and verify in one sitting | Critical flow 1 (the "Start plays a game to its result" part of AC-19). The commands themselves are not a runtime flow |
+| US-09 Keep games watch-only | Critical flow 3, Flow 8 (AC-16). AC-17 is non-runtime (below) |
+
+| AC | Shown by |
+|---|---|
+| AC-01 | Critical flow 1 |
+| AC-02 | Flow 4, branch "a strategy is not on the offered list" |
+| AC-03 | Flow 4, branch "the limit of created and running sessions is reached" |
+| AC-04 | Flow 4, accepted branch (session A plays on, its moves never reach B) |
+| AC-05 | Critical flow 1 (loop until a win or a draw) |
+| AC-06 | Critical flow 3 (running / finished / errored branches) |
+| AC-07 | Critical flow 2, branch "the budget is spent" |
+| AC-07b | Critical flow 2, branch "the engine refuses the move". The refusals themselves are Flow 6 |
+| AC-07c | Flow 5 |
+| AC-08 | Critical flow 2, branch "the engine answers within the budget", and Flow 7 |
+| AC-09 | Critical flow 2, branch "the engine no longer knows the game", and Flow 6, branch "game G is unknown" |
+| AC-10 | Flow 6, branch "P is not the player of K, or the cell is occupied or off the board" |
+| AC-11 | Flow 6, branch "the game is won or drawn and K is above N" (after the identical-retry branch) |
+| AC-12 | Critical flow 1 (only confirmed moves are recorded and shown, and the session finishes when the engine declares a result) |
+| AC-13 | Flow 6, branch "move K is already applied with the same cell", and Flow 7 end to end |
+| AC-14 | Flow 6, branches "already applied with a different cell" and "K is above N plus 1" |
+| AC-14b | Flow 6, the per-game atomic update note and postcondition (the second submission falls into the identical-retry or different-cell branch) |
+| AC-15 | Flow 8, branch "the session exists" |
+| AC-16 | Critical flow 3 (stream), Flow 8 (details and start) |
+| AC-17 | N/A, non-runtime: the session API has no operation that places a move and the page has no such control (§8 Authentication / authorisation), so there is no flow to draw. It is verified by asserting that the operation does not exist. A move sent straight to the engine in the local run goes through Flow 6 |
+| AC-18 | Flow 8, branch "the session is already running, finished or errored" |
+| AC-19 | N/A, non-runtime: the start and test commands are build and run steps. The game part ("Start plays a game to its result") is Critical flow 1 |
+
+### Flagged for design and data-model
+
+- **Two participant styles in §6.** Critical flows 1–3 (from `design`) name the §5 containers. Flows 4–8 use the generic vocabulary qualified by the same containers. No new participant was introduced, and the content agrees. Reconcile only if one style is wanted.
+- **The retention sweep is not drawn.** It is an NFR (spec §6 Retention, ADR-0007), not an AC. `data-model` still needs `ended-at` on sessions and `last-activity` on games, so the sweep can find expired entries without a full scan or with an acceptable one.
+- **Creating a game is retried but is not idempotent (Flow 5).** A create whose answer is lost and is then retried leaves an orphan game. This is already accepted in §11 and cleaned up by retention. An idempotent create (for example a session-supplied key) would remove it. That is a candidate ADR, not decided here.
+- **Persist hints for `data-model`.** Session: looked up by id only, never listed (AC-16). An atomic count of created and running sessions for the limit (AC-03). Confirmed moves keyed by `seq` (Flow 7). Game: looked up by id only. Applied moves keyed by `seq`, each with its stored confirmation, so an identical retry can be answered (Flow 6).
+
 ## 7. Deployment view
 
 Two JVM processes, **one instance each**. State is in memory, so neither service can be replicated (project ADR-0003). The simulation loops run inside the `session-service` process on virtual threads (ADR-0004), and there is no separate worker. There are two ways to run it:
