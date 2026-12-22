@@ -448,6 +448,159 @@
         "README.md"
       ],
       "file": "docs/features/auto-play-game/tasks/T21-compose-ci-readme.md"
+    },
+    {
+      "id": "T22",
+      "title": "Never let a retry attempt straddle the 5 s deadline, so the final attempt always starts at it",
+      "layer": "domain",
+      "deps": [
+        "T06",
+        "T11",
+        "T19"
+      ],
+      "acs": [
+        "AC-07",
+        "AC-08"
+      ],
+      "dod": "RetryBudget knows the longest one attempt can take (connect + read timeout); when the next attempt could not finish before the deadline it waits until exactly the deadline instead. A unit test with attempts that each time out pins it, and slice tests with a hanging (delayed-response) engine show a ~4.5 s outage is absorbed and a ~7 s one errors within 10 s.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/domain/RetryBudget.java",
+        "session-service/src/main/java/com/tictactoe/session/config/SessionConfig.java",
+        "session-service/src/test/java/com/tictactoe/session/domain/RetryBudgetTest.java",
+        "session-service/src/test/java/com/tictactoe/session/slice/StubEngine.java",
+        "session-service/src/test/java/com/tictactoe/session/slice/EngineFailureSliceTest.java"
+      ],
+      "file": "docs/features/auto-play-game/tasks/T22-retry-attempt-never-straddles-deadline.md"
+    },
+    {
+      "id": "T23",
+      "title": "Pin that an expired session id gets the same 404 as an unknown one",
+      "layer": "tests",
+      "deps": [
+        "T15"
+      ],
+      "acs": [
+        "AC-16"
+      ],
+      "dod": "After a sweep removes a session, reading, starting and streaming it raise the same SessionNotFoundException / byte-identical 404 as a random id, asserted by a test.",
+      "files_hint": [
+        "session-service/src/test/java/com/tictactoe/session/app/ExpireSessionsTest.java"
+      ],
+      "file": "docs/features/auto-play-game/tasks/T23-expired-session-same-404.md"
+    },
+    {
+      "id": "T24",
+      "title": "Name the winner on the winning move in the live view",
+      "layer": "ui",
+      "deps": [
+        "T17"
+      ],
+      "acs": [
+        "AC-05",
+        "AC-06"
+      ],
+      "dod": "A move with gameStatus WON shows 'Game: <player> won' (never 'undefined won') before the finished event arrives; a page test asserts the Game line after the last move and before finished.",
+      "files_hint": [
+        "session-service/src/main/resources/static/index.html",
+        "session-service/src/test/java/com/tictactoe/session/page/LiveViewPageTest.java"
+      ],
+      "file": "docs/features/auto-play-game/tasks/T24-ui-winner-on-winning-move.md"
+    },
+    {
+      "id": "T25",
+      "title": "Keep gameId in the simulation thread's MDC after each engine call",
+      "layer": "infra",
+      "deps": [
+        "T07",
+        "T10"
+      ],
+      "acs": [],
+      "dod": "EngineClient.submitMove leaves the caller's MDC gameId as it found it; a test asserts it.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/adapters/out/engine/EngineClient.java",
+        "session-service/src/test/java/com/tictactoe/session/adapters/out/engine/EngineClientTest.java"
+      ],
+      "file": "docs/features/auto-play-game/tasks/T25-mdc-gameid-kept.md"
+    },
+    {
+      "id": "T26",
+      "title": "Classify engine answers to create-game and malformed requests consistently",
+      "layer": "infra",
+      "deps": [
+        "T07",
+        "T11"
+      ],
+      "acs": [
+        "AC-07",
+        "AC-07b",
+        "AC-07c"
+      ],
+      "dod": "createGame reads Problem bodies tolerantly like submitMove (an unreadable 4xx body is not retried as Unavailable); a create-time 4xx and a 400 on a move are classified as non-retryable without claiming the engine refused a move; events.md documents the mapping. Tests pin each outcome.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/adapters/out/engine/EngineClient.java",
+        "session-service/src/test/java/com/tictactoe/session/adapters/out/engine/EngineClientTest.java",
+        "docs/features/auto-play-game/contracts/events.md"
+      ],
+      "file": "docs/features/auto-play-game/tasks/T26-engine-outcome-classification.md"
+    },
+    {
+      "id": "T27",
+      "title": "Close an SSE stream quietly when its emitter times out",
+      "layer": "ports",
+      "deps": [
+        "T14"
+      ],
+      "acs": [
+        "AC-06"
+      ],
+      "dod": "On emitter timeout the stream completes normally: no ERROR log, no problem+json written onto a started stream; a test with a short stream timeout asserts it.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/adapters/in/web/SessionStreamController.java",
+        "session-service/src/test/java/com/tictactoe/session/adapters/in/web/SessionStreamControllerTest.java"
+      ],
+      "file": "docs/features/auto-play-game/tasks/T27-sse-timeout-completes-quietly.md"
+    },
+    {
+      "id": "T28",
+      "title": "Remove single-sample timing asserts and the adapter's dependency on config",
+      "layer": "tests",
+      "deps": [
+        "T13",
+        "T14"
+      ],
+      "acs": [],
+      "dod": "SessionControllerTest drops its one-shot 300 ms assert (p95 test stays); EngineClientTest's timeout bound is ~2x the read timeout; SessionStreamController takes its heartbeat Duration from SessionConfig and imports nothing from config/.",
+      "files_hint": [
+        "session-service/src/test/java/com/tictactoe/session/adapters/in/web/SessionControllerTest.java",
+        "session-service/src/test/java/com/tictactoe/session/adapters/out/engine/EngineClientTest.java",
+        "session-service/src/main/java/com/tictactoe/session/adapters/in/web/SessionStreamController.java",
+        "session-service/src/main/java/com/tictactoe/session/config/SessionConfig.java"
+      ],
+      "file": "docs/features/auto-play-game/tasks/T28-timing-asserts-and-adapter-config.md"
+    },
+    {
+      "id": "T29",
+      "title": "Bring the contract, tracker, screens, README and test plan in line with the code",
+      "layer": "docs",
+      "deps": [
+        "T22",
+        "T26"
+      ],
+      "acs": [
+        "AC-14",
+        "AC-19"
+      ],
+      "dod": "openapi.yaml, ADR-0003 and data-model.md list the player-parity check under an applied seq; Problem.code includes session.internal_error with a 500 on session paths; tracker.md records the out-of-hint edits; screens.md says 'Start Simulation'; README gives the one-time Linux browser step; test-plan.md records the dropped tiers and why.",
+      "files_hint": [
+        "docs/features/auto-play-game/contracts/openapi.yaml",
+        "docs/features/auto-play-game/adr/0003-replay-the-original-confirmation-for-an-identical-move-retry.md",
+        "docs/features/auto-play-game/data-model.md",
+        "docs/features/auto-play-game/tasks/tracker.md",
+        "docs/features/auto-play-game/screens.md",
+        "README.md",
+        "docs/features/auto-play-game/test-plan.md"
+      ],
+      "file": "docs/features/auto-play-game/tasks/T29-docs-sync.md"
     }
   ]
 }

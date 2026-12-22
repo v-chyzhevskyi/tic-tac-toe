@@ -26,5 +26,13 @@
 | T19 | Pin engine-failure, retry and concurrency behaviour in session slice tests against WireMock | tests | candidate (take-home author) | M | T14 | done |
 | T20 | Prove a full automated game across both real services in the system test | tests | candidate (take-home author) | M | T03, T14 | done |
 | T21 | Close the engine port in Docker, update CI, and document run, test and limits in the README | docs | candidate (take-home author) | S | — | done |
+| T22 | Never let a retry attempt straddle the 5 s deadline, so the final attempt always starts at it | domain | candidate (take-home author) | S | T06, T11, T19 | todo |
+| T23 | Pin that an expired session id gets the same 404 as an unknown one | tests | candidate (take-home author) | S | T15 | todo |
+| T24 | Name the winner on the winning move in the live view | ui | candidate (take-home author) | S | T17 | todo |
+| T25 | Keep gameId in the simulation thread's MDC after each engine call | infra | candidate (take-home author) | S | T07, T10 | todo |
+| T26 | Classify engine answers to create-game and malformed requests consistently | infra | candidate (take-home author) | S | T07, T11 | todo |
+| T27 | Close an SSE stream quietly when its emitter times out | ports | candidate (take-home author) | S | T14 | todo |
+| T28 | Remove single-sample timing asserts and the adapter's dependency on config | tests | candidate (take-home author) | S | T13, T14 | todo |
+| T29 | Bring the contract, tracker, screens, README and test plan in line with the code | docs | candidate (take-home author) | S | T22, T26 | todo |
 
-**Total:** 21 tasks, ~18 person-days (S = ½ day, M = 1 day).
+**Total:** 29 tasks (T22–T29 are review follow-ups from `_review/review-2026-12-22.md`), ~22 person-days (S = ½ day, M = 1 day).
