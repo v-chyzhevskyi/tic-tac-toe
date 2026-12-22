@@ -27,7 +27,7 @@
 | T20 | Prove a full automated game across both real services in the system test | tests | candidate (take-home author) | M | T03, T14 | done |
 | T21 | Close the engine port in Docker, update CI, and document run, test and limits in the README | docs | candidate (take-home author) | S | — | done |
 | T22 | Never let a retry attempt straddle the 5 s deadline, so the final attempt always starts at it | domain | candidate (take-home author) | S | T06, T11, T19 | done |
-| T23 | Pin that an expired session id gets the same 404 as an unknown one | tests | candidate (take-home author) | S | T15 | todo |
+| T23 | Pin that an expired session id gets the same 404 as an unknown one | tests | candidate (take-home author) | S | T15 | done |
 | T24 | Name the winner on the winning move in the live view | ui | candidate (take-home author) | S | T17 | todo |
 | T25 | Keep gameId in the simulation thread's MDC after each engine call | infra | candidate (take-home author) | S | T07, T10 | todo |
 | T26 | Classify engine answers to create-game and malformed requests consistently | infra | candidate (take-home author) | S | T07, T11 | todo |

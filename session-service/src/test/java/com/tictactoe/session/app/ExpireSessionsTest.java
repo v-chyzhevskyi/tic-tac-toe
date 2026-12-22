@@ -1,12 +1,14 @@
 package com.tictactoe.session.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.tictactoe.session.adapters.out.memory.InMemorySessionRepository;
 import com.tictactoe.session.domain.ErrorReason;
 import com.tictactoe.session.domain.MutableClock;
 import com.tictactoe.session.domain.Session;
 import com.tictactoe.session.domain.SessionFixtures;
+import com.tictactoe.session.domain.SessionNotFoundException;
 import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -94,5 +96,28 @@ class ExpireSessionsTest {
     expire.execute();
 
     assertThat(recorder.isCompleted()).isTrue();
+  }
+
+  @Test
+  void aRemovedSessionIsAnsweredExactlyLikeAnUnknownOne() {
+    Session session = create();
+    clock.advance(NEVER_STARTED_TTL);
+    expire.execute();
+    GetSession get = new GetSession(repository);
+    StartSimulation start = new StartSimulation(repository, id -> {}, clock);
+    UUID unknown = UUID.randomUUID();
+
+    Throwable unknownRead = catchThrowable(() -> get.execute(unknown));
+    // The stream opens through the same read, so it fails the same way.
+    for (Throwable removed :
+        new Throwable[] {
+          catchThrowable(() -> get.execute(session.id())),
+          catchThrowable(() -> start.execute(session.id()))
+        }) {
+      assertThat(removed)
+          .isInstanceOf(SessionNotFoundException.class)
+          .hasMessage(unknownRead.getMessage());
+    }
+    assertThat(unknownRead).isInstanceOf(SessionNotFoundException.class);
   }
 }
