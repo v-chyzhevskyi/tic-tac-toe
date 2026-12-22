@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      # Compile + spotlessCheck + unit, service-slice and system tests.
+      - run: ./gradlew build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build
+      - run: docker compose up --detach --wait --wait-timeout 120
+      - run: |
+          curl -fsS http://localhost:8081/actuator/health
+          curl -fsS http://localhost:8080/actuator/health
+          curl -fsS http://localhost:8080/ | grep -q "Start Simulation"
+      - if: always()
+        run: docker compose logs && docker compose down
