@@ -1,0 +1,6 @@
+.claude/*.local.md
+.worktrees/
+.idea/
+.gradle/
+build/
+*.log
