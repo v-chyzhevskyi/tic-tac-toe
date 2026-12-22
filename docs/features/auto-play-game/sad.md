@@ -172,31 +172,95 @@ C4Container
 
 ## 6. Runtime view
 
-<!-- 🎯 Why: the RUNTIME FLOW of 1–2 critical scenarios — who talks to whom, when, in what order.
-     Without §6, §5 is just boxes with no life.
-     📋 Write: a Mermaid sequenceDiagram. Participants are names from §5 (don't invent new ones).
-     Messages are semantic («saves a draft»), NO HTTP verbs / paths / status codes — endpoint-level
-     sequences arrive at the `api` stage.
-     📌 e.g. «author → web: composes draft → web → content API: save». Seed the primary flow(s) here;
-     the `sequences` stage then covers every §5 AC (no cap). Never N/A for M+; XS/S keeps ≥1 happy-path flow. -->
+design seeds the three flows that carry the §4 strategy. The `sequences` stage then covers every §5 AC with a flow or a branch. Participants are the §5 containers. Messages are semantic: endpoints and status codes arrive at the `api` stage.
 
-**Critical flow 1: <flow name>**
+**Critical flow 1: Start and play a game to its result (happy path, AC-01, AC-05, AC-12; ADR-0002, ADR-0004, ADR-0006)**
 
 ```mermaid
 sequenceDiagram
-    actor Actor
-    participant Web
-    participant Service
-    participant Store
-    Actor->>Web: <action>
-    Web->>Service: <call>
-    Service->>Store: <write>
-    Store-->>Service: ok
-    Service-->>Web: result
-    Web-->>Actor: confirmation
+    actor Viewer as demo viewer
+    participant Page as Game page
+    participant Session as session-service
+    participant Engine as engine-service
+    Viewer->>Page: picks a strategy for X and O, presses Start
+    Page->>Session: create a session with these strategies
+    Session-->>Page: session created (state created)
+    Page->>Session: start its simulation
+    Session-->>Page: started (state running), no wait for the game
+    Note over Session: the simulation loop runs on its own virtual thread
+    Page->>Session: follow the session's live stream
+    Session-->>Page: snapshot of confirmed moves (none yet)
+    Session->>Engine: create a game
+    Engine-->>Session: game created (game id)
+    loop until the engine reports a win or a draw
+        Note over Session: the strategy of the player to move picks a cell from the last confirmed board
+        Session->>Engine: submit move seq for player and cell
+        Engine-->>Session: confirmation (board, game status)
+        Session->>Session: record the confirmed move and publish it under the session lock
+        Session-->>Page: move event (seq, player, cell, game status)
+        Page-->>Viewer: mark on the board and a row in the move log
+        Note over Session: wait for the pace interval (about 1 s) unless the game is over
+    end
+    Session-->>Page: finished event (winner and winning line, or draw)
+    Page-->>Viewer: result shown, no further updates
 ```
 
-**Critical flow 2: <e.g. async event propagation>** — <if applicable, otherwise N/A>.
+**Critical flow 2: The engine fails during a move (AC-07, AC-07b, AC-08, AC-09; ADR-0003, ADR-0005)**
+
+```mermaid
+sequenceDiagram
+    participant Page as Game page
+    participant Session as session-service
+    participant Engine as engine-service
+    Session->>Engine: submit move seq
+    Engine--xSession: no connection, no answer within the call timeout, or internal failure
+    Note over Session: first failed attempt starts the 5 s budget for this move
+    loop backoff with jitter while the budget lasts
+        Session->>Engine: submit the identical move seq again
+    end
+    alt the engine answers within the budget
+        Engine-->>Session: confirmation, the original one if the move had already landed
+        Session-->>Page: move event, the game continues and no error is shown
+    else the budget is spent
+        Session->>Session: end the session as errored, reason engine unavailable
+        Session-->>Page: errored event (the game engine is unavailable)
+    else the engine refuses the move under a game or move-number rule
+        Engine-->>Session: refusal naming the broken rule
+        Session->>Session: end the session as errored at once, no retry, no new move asked
+        Session-->>Page: errored event naming the broken rule
+    else the engine no longer knows the game
+        Engine-->>Session: unknown game
+        Session->>Session: end the session as errored
+        Session-->>Page: errored event (the game engine lost this game)
+    end
+    Note over Page: the board stays at the last confirmed move, and no move is made up
+```
+
+**Critical flow 3: Catch up after a reload or reconnect (AC-06, AC-16; ADR-0006)**
+
+```mermaid
+sequenceDiagram
+    actor Viewer as demo viewer
+    participant Page as Game page
+    participant Session as session-service
+    Viewer->>Page: reloads, or the connection drops, or opens the session link in another tab
+    Page->>Session: follow the session's live stream, sending the last seen move number if any
+    alt the session is unknown, mistyped or past retention
+        Session-->>Page: the same unknown-session response as every other case
+        Page-->>Viewer: session unavailable, offer to start a new game
+    else the session is known
+        Note over Session: under the session lock, take the confirmed moves after the last seen number and register the subscriber
+        Session-->>Page: move events for the missing confirmed moves, in order
+        alt the session is still running
+            Session-->>Page: live move events continue
+        else the session has finished
+            Session-->>Page: finished event, then the stream closes
+        else the session has errored
+            Session-->>Page: errored event with the same reason, then the stream closes
+        end
+        Page-->>Viewer: board and move log show moves 1 to N with no gaps or duplicates
+    end
+```
 
 ## 7. Deployment view
 
