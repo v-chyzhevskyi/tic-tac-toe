@@ -107,13 +107,11 @@ class SessionControllerTest {
   void startReturns202RunningAtOnceEvenWithTheEngineDown() throws Exception {
     String id = newSession();
 
-    long t0 = System.nanoTime();
     HttpResponse<String> response = post("/api/v1/sessions/" + id + "/start", null);
-    long elapsedMs = (System.nanoTime() - t0) / 1_000_000;
 
+    // How fast is measured as a p95 in startP95IsWithin300ms; one sample would only flake.
     assertThat(response.statusCode()).isEqualTo(202);
     assertThat(json.readTree(response.body()).get("state").asString()).isEqualTo("RUNNING");
-    assertThat(elapsedMs).isLessThan(300);
   }
 
   @Test

@@ -1,5 +1,6 @@
 package com.tictactoe.session.config;
 
+import com.tictactoe.session.adapters.in.web.StreamSettings;
 import com.tictactoe.session.adapters.out.engine.EngineClient;
 import com.tictactoe.session.adapters.out.memory.InMemorySessionRepository;
 import com.tictactoe.session.app.CreateSession;
@@ -104,6 +105,11 @@ public class SessionConfig {
                 simulation.initialBackoff(),
                 simulation.maxBackoff(),
                 simulation.connectTimeout().plus(simulation.readTimeout())));
+  }
+
+  @Bean
+  StreamSettings streamSettings(SimulationProperties simulation) {
+    return new StreamSettings(simulation.heartbeat());
   }
 
   @Bean

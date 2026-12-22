@@ -2,7 +2,6 @@ package com.tictactoe.session.adapters.in.web;
 
 import com.tictactoe.session.app.GetSession;
 import com.tictactoe.session.app.SessionFeed;
-import com.tictactoe.session.config.SimulationProperties;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
@@ -36,11 +35,10 @@ class SessionStreamController implements AutoCloseable {
   private final ScheduledExecutorService heartbeats =
       Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory());
 
-  SessionStreamController(
-      GetSession getSession, SessionFeed feed, SimulationProperties simulation) {
+  SessionStreamController(GetSession getSession, SessionFeed feed, StreamSettings settings) {
     this.getSession = getSession;
     this.feed = feed;
-    this.heartbeat = simulation.heartbeat();
+    this.heartbeat = settings.heartbeat();
   }
 
   @GetMapping(
