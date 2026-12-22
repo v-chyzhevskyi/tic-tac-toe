@@ -5,7 +5,7 @@
 
 | # | Task | Layer | Owner | Estimate | Blocked by | Status |
 |---|---|---|---|---|---|---|
-| T01 | Implement the engine Game aggregate with sequenced, idempotent move checks | domain | candidate (take-home author) | M | — | todo |
+| T01 | Implement the engine Game aggregate with sequenced, idempotent move checks | domain | candidate (take-home author) | M | — | done |
 | T02 | Store games atomically and add the CreateGame, SubmitMove and GetGame use cases | infra | candidate (take-home author) | S | T01 | todo |
 | T03 | Serve the engine game API with RFC 9457 Problem Details | ports | candidate (take-home author) | M | T02 | todo |
 | T04 | Model the Session aggregate and its simulation-state machine | domain | candidate (take-home author) | M | — | todo |
