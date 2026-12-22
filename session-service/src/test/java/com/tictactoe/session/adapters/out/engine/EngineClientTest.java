@@ -23,6 +23,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import org.springframework.web.client.RestClient;
 
 class EngineClientTest {
@@ -225,6 +226,19 @@ class EngineClientTest {
     client.submitMove(GAME, 1, Player.X, new Cell(0, 0));
 
     engine.verify(1, postRequestedFor(urlEqualTo(MOVES)));
+  }
+
+  @Test
+  void theCallersGameIdStaysInTheLoggingContextAfterAMoveCall() {
+    engine.stubFor(post(MOVES).willReturn(aResponse().withStatus(500)));
+    MDC.put("gameId", GAME.toString()); // the simulation sets it for its whole loop
+    try {
+      client.submitMove(GAME, 1, Player.X, new Cell(0, 0));
+
+      assertThat(MDC.get("gameId")).isEqualTo(GAME.toString());
+    } finally {
+      MDC.remove("gameId");
+    }
   }
 
   private void stubProblem(int status, String type, String detail) {

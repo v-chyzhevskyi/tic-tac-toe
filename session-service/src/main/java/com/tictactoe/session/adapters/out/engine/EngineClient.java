@@ -67,7 +67,9 @@ public class EngineClient implements EnginePort {
 
   @Override
   public EngineOutcome submitMove(UUID gameId, int seq, Player player, Cell cell) {
-    try (MDC.MDCCloseable ignored = MDC.putCloseable("gameId", gameId.toString())) {
+    String callersGameId = MDC.get("gameId"); // the simulation keeps it for its whole loop
+    MDC.put("gameId", gameId.toString());
+    try {
       MoveSubmissionDto body =
           new MoveSubmissionDto(seq, player, new CellDto(cell.row(), cell.col()));
       return call(() ->
@@ -84,6 +86,12 @@ public class EngineClient implements EnginePort {
                 }
                 return failure(status, readProblem(response), true);
               }));
+    } finally {
+      if (callersGameId == null) {
+        MDC.remove("gameId");
+      } else {
+        MDC.put("gameId", callersGameId);
+      }
     }
   }
 
