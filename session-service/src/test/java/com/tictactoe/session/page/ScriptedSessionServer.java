@@ -71,6 +71,13 @@ final class ScriptedSessionServer implements AutoCloseable {
   private final List<Request> requests = new CopyOnWriteArrayList<>();
   private final Map<String, Integer> refusedStreams = new ConcurrentHashMap<>();
   private final BlockingQueue<Stream> streams = new LinkedBlockingQueue<>();
+  private volatile CountDownLatch streamGate;
+
+  /** New event streams wait (no response headers yet) until the returned latch is released. */
+  CountDownLatch holdStreams() {
+    streamGate = new CountDownLatch(1);
+    return streamGate;
+  }
 
   ScriptedSessionServer() throws IOException {
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -167,6 +174,10 @@ final class ScriptedSessionServer implements AutoCloseable {
               + "\"status\":404,\"detail\":\"This session does not exist or is no longer available.\","
               + "\"code\":\"session.not_found\"}");
       return;
+    }
+    CountDownLatch gate = streamGate;
+    if (gate != null) {
+      gate.await(10, TimeUnit.SECONDS);
     }
     exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
     exchange.getResponseHeaders().set("Cache-Control", "no-cache");

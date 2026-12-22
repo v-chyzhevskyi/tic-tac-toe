@@ -80,12 +80,17 @@
       <div class="cell"></div><div class="cell"></div><div class="cell"></div>
       <div class="cell"></div><div class="cell"></div><div class="cell"></div>
     </div>
+    <div class="moves" id="moves-panel" hidden>
+      <h2>Moves</h2>
+      <ol id="moves" aria-live="polite"></ol>
+    </div>
   </section>
 
   <div class="status">
     <div id="status" class="status-line">Loading strategies…</div>
     <div id="game-line" class="status-line" hidden></div>
     <div id="sim-line" class="status-line" hidden></div>
+    <div id="conn-line" class="status-line" hidden></div>
   </div>
 
   <script>
@@ -196,14 +201,93 @@
     }
 
     // --- following a session (SCR-02) -----------------------------------------------------------
+    // Only `move` events change the board (AC-12); a seq already drawn is ignored (ADR-0006).
+    const cells = Array.from(document.querySelectorAll("#board .cell"));
     let followedId = null;
+    let source = null;
+    let drawn = new Set();
+    let opened = false;
 
     function following() {
       return followedId !== null;
     }
 
+    function gameText(status, winner) {
+      if (status === "WON") return winner + " won";
+      if (status === "DRAW") return "Draw";
+      return "In progress";
+    }
+
+    function resetGameView() {
+      drawn = new Set();
+      cells.forEach((cell) => {
+        cell.textContent = "";
+        cell.classList.remove("cell--win");
+      });
+      el("moves").replaceChildren(placeholder());
+      el("moves-panel").hidden = false;
+      hide(el("game-line"));
+      hide(el("sim-line"));
+      hide(el("conn-line"));
+    }
+
+    function placeholder() {
+      const li = document.createElement("li");
+      li.className = "placeholder";
+      li.textContent = "Waiting for the first move…";
+      return li;
+    }
+
+    function drawMove(move) {
+      if (drawn.has(move.seq)) return;
+      drawn.add(move.seq);
+      cells[move.cell.row * 3 + move.cell.col].textContent = move.player;
+      el("moves").querySelector(".placeholder")?.remove();
+      const li = document.createElement("li");
+      li.textContent =
+        "#" + move.seq + " " + move.player + " → row " + (move.cell.row + 1) + ", col " + (move.cell.col + 1);
+      el("moves").append(li);
+      show(el("game-line"), "Game: " + gameText(move.gameStatus));
+    }
+
+    function finish(result) {
+      (result.winningLine || []).forEach((c) => cells[c.row * 3 + c.col].classList.add("cell--win"));
+      show(el("game-line"), "Game: " + gameText(result.gameStatus, result.winner));
+      show(el("sim-line"), "Simulation: finished");
+      stopFollowingStream();
+    }
+
+    function stopFollowingStream() {
+      if (source) source.close();
+      source = null;
+      hide(el("conn-line"));
+    }
+
     function followSession(id) {
+      stopFollowingStream();
       followedId = id;
+      opened = false;
+      resetGameView();
+      show(el("status"), "Connecting…");
+      const stream = new EventSource("/api/v1/sessions/" + encodeURIComponent(id) + "/events");
+      source = stream;
+      const mine = (handler) => (event) => {
+        if (source === stream) handler(event);
+      };
+      stream.onopen = mine(() => {
+        opened = true;
+        hide(el("status"));
+        hide(el("conn-line"));
+        if (el("game-line").hidden) show(el("game-line"), "Game: In progress");
+        if (el("sim-line").hidden) show(el("sim-line"), "Simulation: running");
+      });
+      stream.addEventListener("move", mine((e) => drawMove(JSON.parse(e.data))));
+      stream.addEventListener("finished", mine((e) => finish(JSON.parse(e.data))));
+      stream.onerror = mine(() => {
+        if (stream.readyState === EventSource.CONNECTING && opened) {
+          show(el("conn-line"), "Connection lost — reconnecting…");
+        }
+      });
     }
 
     startButton.addEventListener("click", start);
