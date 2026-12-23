@@ -13,8 +13,14 @@ import com.tictactoe.session.app.SessionRepository;
 import com.tictactoe.session.app.SimulationRunner;
 import com.tictactoe.session.app.StartSimulation;
 import com.tictactoe.session.domain.RetryBudget;
+import com.tictactoe.session.domain.strategy.ModelAvailability;
+import com.tictactoe.session.domain.strategy.RandomStrategy;
+import com.tictactoe.session.domain.strategy.RuleBasedStrategy;
+import com.tictactoe.session.domain.strategy.Strategy;
 import com.tictactoe.session.domain.strategy.StrategyCatalog;
 import java.time.Clock;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -62,9 +68,13 @@ public class SessionConfig {
         simulation.readTimeout());
   }
 
+  /** Random and rule-based; the model strategy is unavailable until a key is wired (T12). */
   @Bean
   StrategyCatalog strategyCatalog(Random random) {
-    return new StrategyCatalog(random);
+    Map<String, Strategy> base = new LinkedHashMap<>();
+    base.put("random", new RandomStrategy(random));
+    base.put("rule-based", new RuleBasedStrategy());
+    return new StrategyCatalog(base, ModelAvailability.noKey());
   }
 
   @Bean

@@ -13,6 +13,7 @@ import com.tictactoe.session.domain.Player;
 import com.tictactoe.session.domain.RetryBudget;
 import com.tictactoe.session.domain.Session;
 import com.tictactoe.session.domain.SimulationState;
+import com.tictactoe.session.domain.strategy.CatalogFixtures;
 import com.tictactoe.session.domain.strategy.ProposedMove;
 import com.tictactoe.session.domain.strategy.RuleBasedStrategy;
 import com.tictactoe.session.domain.strategy.Strategy;
@@ -49,7 +50,7 @@ class SimulationRunnerTest {
           repository,
           feed,
           engine,
-          new StrategyCatalog(new Random(3)),
+          CatalogFixtures.withoutModels(new Random(3)),
           pacer,
           clock,
           task -> {
@@ -66,7 +67,7 @@ class SimulationRunnerTest {
                   Duration.ofSeconds(1),
                   Duration.ofMillis(1500)));
   final CreateSession createSession =
-      new CreateSession(new StrategyCatalog(new Random(1)), repository, clock, 100, 5);
+      new CreateSession(CatalogFixtures.withoutModels(new Random(1)), repository, clock, 100, 5);
   final StartSimulation startSimulation = new StartSimulation(repository, runner, clock);
 
   SessionFeedTest.Recorder follow(UUID sessionId) {
@@ -76,7 +77,7 @@ class SimulationRunnerTest {
   }
 
   Session startAndRun(String x, String o) {
-    Session session = createSession.execute(x, o);
+    Session session = createSession.execute(x, null, o, null);
     startSimulation.execute(session.id());
     return repository.findById(session.id()).orElseThrow();
   }
@@ -145,7 +146,7 @@ class SimulationRunnerTest {
 
   @Test
   void followersSeeEveryMoveThenFinished() {
-    Session session = createSession.execute("rule-based", "random");
+    Session session = createSession.execute("rule-based", null, "random", null);
     SessionFeedTest.Recorder recorder = follow(session.id());
 
     startSimulation.execute(session.id());
@@ -179,7 +180,9 @@ class SimulationRunnerTest {
       Map<String, Strategy> strategies = new LinkedHashMap<>();
       strategies.put("random", x);
       strategies.put("rule-based", new RuleBasedStrategy());
-      StrategyCatalog catalog = new StrategyCatalog(strategies);
+      StrategyCatalog catalog =
+          new StrategyCatalog(
+              strategies, com.tictactoe.session.domain.strategy.ModelAvailability.noKey());
       return new SimulationRunner(
           repository,
           feed,
@@ -209,7 +212,7 @@ class SimulationRunnerTest {
     }
 
     Session play(Strategy x) {
-      Session session = createSession.execute("random", "rule-based");
+      Session session = createSession.execute("random", null, "rule-based", null);
       new StartSimulation(repository, runnerWith(x), clock).execute(session.id());
       return repository.findById(session.id()).orElseThrow();
     }
@@ -262,7 +265,7 @@ class SimulationRunnerTest {
           (board, me) -> {
             throw new StrategyFailure(ErrorReason.strategyFailed());
           };
-      Session session = createSession.execute("random", "rule-based");
+      Session session = createSession.execute("random", null, "rule-based", null);
       SessionFeedTest.Recorder recorder = follow(session.id());
 
       new StartSimulation(repository, runnerWith(failing), clock).execute(session.id());
@@ -334,7 +337,7 @@ class SimulationRunnerTest {
     @Test
     void engineDownAtStartErrorsTheSessionOnceTheCreateBudgetIsSpent() {
       engine.downUntil = java.time.Instant.MAX;
-      Session session = createSession.execute("random", "random");
+      Session session = createSession.execute("random", null, "random", null);
       SessionFeedTest.Recorder recorder = follow(session.id());
 
       startSimulation.execute(session.id());
@@ -383,7 +386,7 @@ class SimulationRunnerTest {
     @Test
     void aLostConfirmationIsRecoveredByTheIdenticalRetryAndRecordedOnce() {
       engine.loseConfirmationOfSeq = 2;
-      Session session = createSession.execute("rule-based", "rule-based");
+      Session session = createSession.execute("rule-based", null, "rule-based", null);
       SessionFeedTest.Recorder recorder = follow(session.id());
 
       startSimulation.execute(session.id());
@@ -400,7 +403,7 @@ class SimulationRunnerTest {
       engine.submitScript.add(() ->
           new EngineOutcome.Refused(
               "urn:tictactoe:problem:cell-occupied", "That cell is already taken."));
-      Session session = createSession.execute("rule-based", "random");
+      Session session = createSession.execute("rule-based", null, "random", null);
       SessionFeedTest.Recorder recorder = follow(session.id());
 
       startSimulation.execute(session.id());
@@ -421,7 +424,7 @@ class SimulationRunnerTest {
     @Test
     void aRejectedRequestErrorsTheSessionAtOnceAsEngineUnavailableWithoutRetrying() {
       engine.submitScript.add(() -> new EngineOutcome.Rejected(400));
-      Session session = createSession.execute("rule-based", "random");
+      Session session = createSession.execute("rule-based", null, "random", null);
 
       startSimulation.execute(session.id());
 
@@ -436,7 +439,7 @@ class SimulationRunnerTest {
 
     @Test
     void aLostGameMidwayErrorsTheSessionAndKeepsTheLastConfirmedBoard() {
-      Session session = createSession.execute("rule-based", "rule-based");
+      Session session = createSession.execute("rule-based", null, "rule-based", null);
       engine.outageAtSeq.clear();
       SessionFeedTest.Recorder recorder = follow(session.id());
       // moves 1 and 2 confirm normally, then the engine forgets the game

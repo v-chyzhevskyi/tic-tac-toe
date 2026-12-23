@@ -59,7 +59,7 @@ class SessionController {
     if (request.strategyX() == null || request.strategyO() == null) {
       throw new InvalidSessionRequestException();
     }
-    Session session = createSession.execute(request.strategyX(), request.strategyO());
+    Session session = createSession.execute(request.strategyX(), null, request.strategyO(), null);
     return withSessionId(
         session.id(),
         () -> {

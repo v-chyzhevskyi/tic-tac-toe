@@ -197,6 +197,8 @@ public class SimulationRunner implements SimulationLauncher {
   }
 
   private Strategy strategyFor(Session session, Player player) {
-    return catalog.resolve(player == Player.X ? session.strategyX() : session.strategyO());
+    return catalog.resolve(
+        player == Player.X ? session.strategyX() : session.strategyO(),
+        session.languageModelOf(player));
   }
 }
