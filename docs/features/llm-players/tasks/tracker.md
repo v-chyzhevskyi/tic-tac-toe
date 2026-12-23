@@ -27,7 +27,7 @@
 | T20 | [Document the model strategy for operators and reviewers: README, architecture-map §Frontend OriginTag, glossary flags](T20-docs-readme-and-map.md) | docs | candidate (take-home author) | S | T12, T18 | done |
 | T21 | Slice-test an engine unreachable beyond the retry budget right after a model move (review S1-1) | tests | candidate (take-home author) | S | T14 | done |
 | T22 | Assert origin STRATEGY on every random and rule-based move on the wire (review S1-2) | tests | candidate (take-home author) | S | T14, T15 | done |
-| T23 | System test: the session's and the engine's boards agree after a model game (review S1-3) | tests | candidate (take-home author) | S | T19 | todo |
+| T23 | System test: the session's and the engine's boards agree after a model game (review S1-3) | tests | candidate (take-home author) | S | T19 | done |
 | T24 | Page test: a model refusal while following a session leaves SCR-02 unchanged (review S1-4) | ui | candidate (take-home author) | S | T17, T18 | todo |
 | T25 | Slice-test the worst-case game duration at the worst-case delay (review S1-5) | tests | candidate (take-home author) | S | T14 | todo |
 | T26 | An interrupt wins over a rejected provider call at shutdown (review S2-2) | app | candidate (take-home author) | S | T06 | todo |

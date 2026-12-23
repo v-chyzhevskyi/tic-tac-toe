@@ -138,7 +138,13 @@ class ModelGameSystemTest {
         .filteredOn(a -> a.player().equals("O"))
         .allMatch(a -> a.model().equals("test/model-b"));
     assertThat(ASKED).allMatch(a -> ("Bearer " + KEY).equals(a.authorization()));
-    assertThat(field(session.get("/api/v1/sessions/" + id).body(), "state")).isEqualTo("FINISHED");
+    String details = session.get("/api/v1/sessions/" + id).body();
+    assertThat(field(details, "state")).isEqualTo("FINISHED");
+    HttpResponse<String> engineView = engine.get("/api/v1/games/" + field(details, "gameId"));
+    assertThat(engineView.statusCode()).isEqualTo(200);
+    assertThat(arrayOf(details, "board"))
+        .as("the session's board is the engine's")
+        .isEqualTo(arrayOf(engineView.body(), "board"));
   }
 
   private static Stream<String> follow(String id) throws Exception {
@@ -189,5 +195,25 @@ class ModelGameSystemTest {
     Matcher m = Pattern.compile("\"" + Pattern.quote(name) + "\":\"([^\"]*)\"").matcher(json);
     assertThat(m.find()).as("field " + name + " in " + json).isTrue();
     return m.group(1);
+  }
+
+  /** The raw text of a top-level array field, or "null". */
+  private static String arrayOf(String json, String name) {
+    int start = json.indexOf("\"" + name + "\":");
+    assertThat(start).as("field " + name + " in " + json).isNotNegative();
+    int i = start + name.length() + 3;
+    if (json.startsWith("null", i)) {
+      return "null";
+    }
+    int depth = 0;
+    for (int j = i; j < json.length(); j++) {
+      char c = json.charAt(j);
+      if (c == '[') {
+        depth++;
+      } else if (c == ']' && --depth == 0) {
+        return json.substring(i, j + 1);
+      }
+    }
+    throw new AssertionError("unterminated array " + name + " in " + json);
   }
 }
