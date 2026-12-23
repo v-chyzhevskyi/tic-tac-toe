@@ -38,6 +38,8 @@ When goals conflict, the lower number wins. For example, the page says "the mode
 
 <!-- Decision overrides (¶4) — populated by the critic resolution loop, empty otherwise. -->
 
+- **Decision override (critic pass, 2026-12-23): provider failures are classified by HTTP status alone.** Spec §1 "Model provider documentation" says a status alone is not enough, because a rate limit and exhausted credit can share one. Together AI gives them distinct statuses (429 and 402), and leaves the error `type` / `code` values undocumented (§2), so reading them would mean guessing and reading provider text (quality goal 2). Decided in [ADR-0004](adr/0004-classify-provider-failures-by-http-status-and-treat-anything-unlisted-as-unexpected.md); the residual risk is in §11.
+
 ## 2. Constraints
 
 **Technical.**
@@ -47,7 +49,7 @@ When goals conflict, the lower number wins. For example, the page says "the mode
 - **No new runtime dependency.** The provider is called through a `RestClient` built the same way as `EngineClient` (explicit connect and read timeouts, every response classified), with its own request and response records. There is no provider SDK and no AI framework, so the timeouts, the attempts and what reaches the logs stay in this code, where the reviewer can read them.
 - Tests: JUnit 5 + AssertJ, WireMock 3.13.3 (already a test dependency) for a stubbed engine **and** a stubbed provider, Playwright page tests against a scripted `HttpServer`, and `system-tests/`.
 - **The model provider: Together AI** (idea brief §3; one provider only, spec §3). From its public docs, read 2026-12-23:
-  - `POST https://api.together.ai/v1/chat/completions`, `Authorization: Bearer <key>`.
+  - `POST https://api.together.ai/v1/chat/completions`, `Authorization: Bearer` followed by the operator's key.
   - Documented statuses: 400 invalid request, 401 key missing or invalid, 402 payment required (credit cut-off), 403 the account may not use the model or feature, 404 unknown model or URL, 413 too large, 429 rate-limited, 500 server error, 503 temporarily unavailable, 504 timeout, 524 edge timeout, 529 model overloaded.
   - Error body: `{"error": {"message", "type", "param", "code"}}`. The `type` and `code` values for 401, 402 and 429 are not documented.
   - Rate limiting (429) and exhausted credit (402) have different statuses here.
@@ -59,7 +61,7 @@ When goals conflict, the lower number wins. For example, the page says "the mode
 - Every provider call costs the operator money. The reviewer may have no key, so everything must build, run and test without one (spec §2, AC-18).
 
 **Conventions.**
-- [`CLAUDE.md`](../../../CLAUDE.md) and the auto-play-game SAD §8: constructor injection; config through `@ConfigurationProperties` records in `config/`, whose compact constructor checks bounds and fails start-up (the `SimulationProperties` pattern); typed domain exceptions → RFC 9457 Problem Details via the one `ProblemDetailsAdvice`; SLF4J with `sessionId` / `gameId` in MDC; test classes named `<Subject>Test`.
+- [`CLAUDE.md`](../../../CLAUDE.md) and the auto-play-game SAD §8: constructor injection; config through `@ConfigurationProperties` records in `config/`, whose compact constructor checks bounds and fails start-up (the `SimulationProperties` pattern); typed domain exceptions → RFC 9457 Problem Details via the one `ProblemDetailsAdvice`; SLF4J with `sessionId` / `gameId` in MDC; test classes named `{Subject}Test`.
 - Status codes: a broken business rule → **422**, a conflict with a resource's state → **409**, a malformed request → 400. So "language model not offered", "no model provider key is configured", "a language model named for a non-model player" and "model-session limit reached" are 422, like the existing unknown-strategy and running-session-limit refusals (the user's API status rule). The `api` stage fixes the Problem types.
 - The key comes **only** from configuration, bound from an environment variable with no default value in `application.yml`. It is never read from a request (spec §6.1).
 
@@ -90,7 +92,7 @@ A demo viewer opens the same single game page, chooses a strategy for X and for 
 **Trust boundary.**
 - The model provider sits **outside** it. Everything it returns is untrusted input. An answer counts only after it passes the session's own check (exactly one empty cell, AC-06). The raw answer and the provider's error text never reach the page, a move event, session details or a log line (AC-16).
 - The key crosses the boundary in exactly one place: the `Authorization` header of requests to the configured provider base URL.
-- In every test the base URL points at a local stub, and the real provider host is unreachable from the test JVMs (spec §6 Test isolation).
+- In every test the base URL points at a local stub, and the real provider host is unreachable from the test JVMs: they resolve it to an unroutable address through a test-only hosts file (§8, spec §6 Test isolation).
 - The engine's trust position is unchanged (auto-play-game §3): a language model's cell is a proposed move, and the engine rules on it like any other (AC-11).
 
 **C4 Context (L1):**
@@ -116,7 +118,7 @@ C4Context
 
 **Top strategic choices (the seeds for ADRs):**
 
-1. **Target surfaces: `[backend-service, web-frontend]`, engine untouched** ([ADR-0001](adr/0001-extend-the-session-service-and-the-game-page-and-leave-the-engine-unchanged.md)). `session-service` gains the model strategy, the provider client, the model-session limit and the move origin. The game page gains the language model pickers, the "unavailable" state, the origin column and the thinking state: `ux-flows.md` SCR-01 and SCR-02, which carry AC-01, AC-04, AC-13, AC-17 and AC-19. `engine-service` gets no change at all, and a model's cell reaches it as an ordinary sequenced move (AC-11, quality goal 1).
+1. **Target surfaces: `[backend-service, web-frontend]`, engine untouched** ([ADR-0001](adr/0001-extend-the-session-service-and-the-game-page-and-leave-the-engine-unchanged.md)). `session-service` gains the model strategy, the provider client, the model-session limit and the move origin. The game page gains the language model pickers, the "unavailable" state, the origin column and the thinking state: `ux-flows.md` SCR-01 and SCR-02, which carry AC-01, AC-04, AC-13, AC-14, AC-17 and AC-19. `engine-service` gets no change at all, and a model's cell reaches it as an ordinary sequenced move (AC-11, quality goal 1).
    - *UI architecture (inline, no ADR):* the page stays the client-rendered static `index.html` with inline vanilla JS, `fetch` and `EventSource` (auto-play-game [ADR-0002](../auto-play-game/adr/0002-render-the-game-page-client-side-from-sse-events.md)). A framework is excluded by the no-toolchain constraint (CLAUDE.md §UI). No state management or routing: still one page and one followed session.
 2. **Widen the `Strategy` port to return a proposed move with its origin** ([ADR-0002](adr/0002-widen-the-strategy-port-to-return-a-proposed-move-with-its-origin.md)). `choose(board, me)` returns a `ProposedMove` (cell plus `MoveOrigin`) and may throw a typed `StrategyFailure` carrying an `ErrorReason`. random and rule-based return origin "strategy". The model strategy waits on the session's own virtual thread, which is cheap (auto-play-game ADR-0004). The simulation loop handles every strategy the same way: a failure ends the session as errored with its reason, and a proposed move goes to the engine. This is the spec's central claim, that the port really extends (spec §1). No `instanceof` on the strategy kind appears in the loop.
 3. **Bound each model move by one deadline and cut the call in flight at it** ([ADR-0003](adr/0003-bound-each-model-move-by-one-deadline-and-cut-the-call-in-flight-at-it.md)).
@@ -124,7 +126,7 @@ C4Context
    - Each attempt waits at most **min(attempt limit, time left)**. The attempt limit is 5 s by default, configurable 1–10 s and never above the thinking time (closes spec §8 OQ-4).
    - The call runs on a helper virtual thread, and the session thread waits on it with a timeout. At the deadline the call is cancelled and any later answer is ignored (AC-07).
    - An interrupt from shutdown ends the wait with no fallback move and no engine call (spec §6 Shutdown).
-   - The pause before the move is sent is `max(0, pace − thinking time)` (AC-17). Every strategy now follows "choose, then pause the remainder", which is the same pace as before for random and rule-based.
+   - Move 1 is still sent at once, with no pause, as today. For moves 2 onwards the pause before the move is sent is `max(0, pace − thinking time)` (AC-17). Every strategy now follows "choose, then pause the remainder". Random and rule-based choose in about no time, so their pace is the same as before.
 4. **Classify provider failures by HTTP status, and treat anything unlisted as an unexpected failure** ([ADR-0004](adr/0004-classify-provider-failures-by-http-status-and-treat-anything-unlisted-as-unexpected.md)).
    - *Temporary*, which uses one attempt (AC-08): no connection, the attempt timed out, 429, 500, 503, 504, 524, 529.
    - *Permanent*, which ends the session as errored at once with no fallback (AC-09): 401 → "the model provider refused the key"; 402 → "the model provider credit is exhausted"; 403 and 404 → "the chosen language model is not available to this key".
@@ -136,7 +138,7 @@ C4Context
    - A pure `AnswerReader` in `domain` trims leading and trailing whitespace and line breaks, and nothing else. It then requires exactly one JSON object with exactly one integer property `cell` in 1..9, naming an empty cell. Anything else is unusable, with a specific reason fed into the next attempt (AC-05, AC-06).
 6. **Carry the move origin on every confirmed move and derive the thinking state on the page** ([ADR-0006](adr/0006-carry-the-move-origin-on-every-confirmed-move-and-derive-the-thinking-state-on-the-page.md)).
    - `ConfirmedMove` gains its `MoveOrigin`, and so do the `move` event and the session details. The existing replay-on-subscribe (auto-play-game ADR-0006) gives AC-12 for free, and an identical retry records the origin once.
-   - The page shows "<player> is thinking" whenever the session is running and the player to move uses the model strategy, from Start or from the previous `move` event. No new SSE event type is added.
+   - The page shows "X is thinking" (or O) whenever the session is running and the player to move uses the model strategy, from Start or from the previous `move` event. No new SSE event type is added.
    - The strategies response tells the page whether the model strategy is available, the reason if it is not, and the offered language models in order with the default (AC-13, AC-19). The `api` stage fixes the shape.
 
 Each tactical decision in later sections should trace to one of these seeds. A tactical decision that *contradicts* a strategic choice is a red flag and belongs in §11.
@@ -175,7 +177,7 @@ session-service/src/main/java/com/tictactoe/session/
 │   ├── **LanguageModel** (port)  ModelOutcome ask(LanguageModelName, ModelPrompt)
 │   ├── **ModelOutcome**          sealed: Answer(text) | Temporary(cause) | Permanent(kind) | Unexpected (ADR-0004)
 │   ├── *CreateSession*           validates language models and the no-key rule; reserves a model-session slot (AC-03, AC-13, AC-14)
-│   └── *SimulationRunner*        choose → pause max(0, pace − thinking time) → submit → record with origin;
+│   └── *SimulationRunner*        choose → pause (none for move 1, else max(0, pace − thinking time)) → submit → record with origin;
 │                                 StrategyFailure → errored with its reason (AC-10, AC-17)
 ├── adapters/in/web/              *DTOs*: language model per player in create + details, origin on each move,
 │                                 model availability + offered list in the strategies response; *ProblemDetailsAdvice*: new 422s
@@ -351,7 +353,7 @@ flowchart LR
 
 **Scaling thresholds:**
 - **≤ 5** sessions with a model player created or running at once (configurable 1–5), inside the running-session limit of **100**. The 6th Start with a model player is refused (AC-14).
-- Each model session has at most one call in flight, so there are **≤ 5** helper virtual threads and **≤ 5** concurrent provider requests. A game makes **≤ 27** provider calls (9 moves × 3 attempts).
+- Each model session awaits at most one call at a time, so there are **≤ 5** awaited calls. A call cut at its attempt limit or the deadline is abandoned, not awaited, and ends at the latest when the client's read timeout (= the attempt limit) fires (ADR-0003). So a session has **≤ 2** provider requests open at once, and **≤ 10** in total, each on its own helper virtual thread. A game makes **≤ 27** provider calls (9 moves × 3 attempts).
 - Worst case per game: **≤ 100 s** with a healthy engine (9 × 10 s thinking plus pace and engine time, spec §6). The 20-min retention of auto-play-game still applies to model sessions, which are a few KB larger (one origin per move).
 
 ## 8. Crosscutting concepts
@@ -363,7 +365,7 @@ Default = the repo's conventions ([`CLAUDE.md`](../../../CLAUDE.md)) and the aut
 | Logging | SLF4J with `sessionId` / `gameId` in MDC, as before. *Feature:* one INFO line per model attempt (move number, attempt, outcome class, duration), one per fallback move with its reason. **Never** the key, the prompt, the raw answer or the provider's error text (AC-16) | auto-play-game §8 + §7 here |
 | Secrets (*feature*) | The key lives only in an `ApiKey` value type whose `toString` is `ApiKey[redacted]`. It has no getter except one package-private accessor used by the adapter to set the `Authorization` header. `ModelProperties` holds an `ApiKey`, never a `String`, because a record's `toString` prints every field. Configuration errors name the setting, never its value. There is no HTTP wire logging for the provider client. Actuator exposes only `health`, so no `env` or `configprops` endpoint can show it. A sentinel-key test runs a full model game and searches every captured output (logs, events, details, page, error reasons) for any 4-character run of the key (spec §6 Key confidentiality) | [ADR-0007](adr/0007-hold-the-key-in-a-redacting-value-type-and-keep-every-test-off-the-real-provider.md) |
 | Untrusted provider output (*feature*) | The provider's error body (`message`, `type`, `code`) is never read (ADR-0004). The raw answer exists only inside `AnswerReader` and is dropped after the check (ADR-0005). Only a checked cell and the system's own reason wording leave the strategy (AC-06, AC-16, §6.1 injection abuse case) | ADR-0004, ADR-0005 |
-| Test isolation (*feature*) | Every test context sets `model.api-key` explicitly (the sentinel or empty) and `model.base-url` to a loopback WireMock. A `MODEL_PROVIDER_KEY` in the reviewer's environment therefore never changes a result. `system-tests`' `ServiceProcess` removes `MODEL_PROVIDER_KEY` from the child process's environment and passes a loopback base URL. A guard in the shared test support fails any test whose provider base URL is not loopback, so 0 calls reach the real provider (AC-18, spec §6 Test isolation) | ADR-0007 |
+| Test isolation (*feature*) | Every test context sets `model.api-key` explicitly (the sentinel or empty) and `model.base-url` to a loopback WireMock. A `MODEL_PROVIDER_KEY` in the reviewer's environment therefore never changes a result. `system-tests`' `ServiceProcess` removes `MODEL_PROVIDER_KEY` from the child process's environment and passes a loopback base URL. The real provider host is also blocked: the Gradle `test` tasks, and the child JVMs that `ServiceProcess` starts, run with `-Djdk.net.hosts.file` pointing at a test-only hosts file that maps `api.together.ai` to an unroutable address (built into JDK 18+, no new dependency), so even a hard-coded URL cannot reach it. A guard in the shared test support also fails any test whose provider base URL is not loopback. Together these give 0 calls to the real provider (AC-18, spec §6 Test isolation) | ADR-0007 |
 | Error handling | RFC 9457 through the one `ProblemDetailsAdvice`. Business-rule refusals are 422, state conflicts 409, malformed requests 400 (§2). *Feature:* 422 for a language model that is not offered or is missing for a model player (the response lists the offered models, AC-03); 422 for a language model named for a non-model player (AC-03); 422 for the model strategy without a key ("no model provider key is configured", AC-13); 422 for the model-session limit ("too many games with a language model are running, try again shortly", AC-14). The `api` stage fixes the Problem types and codes | CLAUDE.md + here |
 | Strategy and provider failure → session reason (*feature*) | A `StrategyFailure` ends the session as errored with its `ErrorReason` (ADR-0002): the three permanent refusals named (AC-09), "the model provider failed unexpectedly", "the model strategy failed" (AC-10b). None of them ever reads as an engine failure, and engine failures keep their own wording (AC-10). Fallback reasons: "no usable answer", "no answer in time", "the model provider was temporarily unavailable" (AC-04) | ADR-0003, ADR-0004 |
 | Authentication / authorisation | None, a local demo, as before. *Feature:* the model strategy exists only when a key is configured (AC-13). Only language models from the offered list are accepted, on every request (AC-03, AC-15). The model-session limit applies to every Start with a model player (AC-14). The key is never accepted from a request (spec §6.1) | here |
@@ -388,9 +390,9 @@ Default = the repo's conventions ([`CLAUDE.md`](../../../CLAUDE.md)) and the aut
 | [0006](adr/0006-carry-the-move-origin-on-every-confirmed-move-and-derive-the-thinking-state-on-the-page.md) | Carry the move origin on every confirmed move and derive the thinking state on the page | Accepted | §4 |
 | [0007](adr/0007-hold-the-key-in-a-redacting-value-type-and-keep-every-test-off-the-real-provider.md) | Hold the key in a redacting value type and keep every test off the real provider | Accepted | §8 |
 
-ADR files live under `docs/features/llm-players/adr/NNNN-<title>.md`.
+ADR files live under `docs/features/llm-players/adr/` as `NNNN-{decision-title}.md`.
 - **Inherited, not re-decided:** the project-wide decisions in [`docs/adr/`](../../adr/) (0001 Java 21 + Spring Boot + Gradle, 0002 two independent services with a light hexagonal layout, 0003 in-memory state) and the auto-play-game ADRs this feature builds on: [0002](../auto-play-game/adr/0002-render-the-game-page-client-side-from-sse-events.md) client-rendered page, [0003](../auto-play-game/adr/0003-replay-the-original-confirmation-for-an-identical-move-retry.md) idempotent sequenced moves, [0004](../auto-play-game/adr/0004-run-each-simulation-on-its-own-virtual-thread.md) one virtual thread per session, [0005](../auto-play-game/adr/0005-retry-engine-calls-within-a-5s-per-move-deadline.md) engine retry budget, [0006](../auto-play-game/adr/0006-replay-confirmed-moves-on-every-sse-subscription.md) replay on every subscription.
-- **Decided inline (below the ADR gate):** the HTTP client (`RestClient`, no SDK, §2), the offered models and default, the refusal to start on inconsistent configuration (§2), the package layout (§5), the key's environment variable name (§7).
+- **Decided inline (below the ADR gate):** the HTTP client (`RestClient`, no SDK, §2), the offered models and default, the refusal to start on inconsistent configuration (§2), the package layout (§5), the key's environment variable name (§7), the typical model-game duration target of median ≤ 45 s (§10 R-1, closes spec OQ-1).
 
 ## 10. Quality requirements
 
@@ -502,5 +504,5 @@ Terms from the project glossary ([`CONTEXT.md`](../../../CONTEXT.md), canonical)
 | fallback reason † | The one plain reason a fallback move carries: "no usable answer", "no answer in time" or "the model provider was temporarily unavailable" (AC-04) |
 | offered list † | The operator's ordered list of language models with one default, the only models the provider is ever asked to use (AC-15, AC-19) |
 | model-session limit † | At most 5 sessions with at least one model player created or running at once. The operator may only lower it (AC-14) |
-| thinking state † | The page's "<player> is thinking" indicator, shown while the session is running and the player to move uses the model strategy. Derived on the page (ADR-0006) |
+| thinking state † | The page's "X is thinking" (or O) indicator, shown while the session is running and the player to move uses the model strategy. Derived on the page (ADR-0006) |
 | model provider key † | The operator's credential, from `MODEL_PROVIDER_KEY` only, held as a redacted `ApiKey` and never shown or logged (ADR-0007) |

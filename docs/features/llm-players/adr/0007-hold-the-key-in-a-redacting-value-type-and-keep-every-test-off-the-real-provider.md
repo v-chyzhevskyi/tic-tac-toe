@@ -29,12 +29,13 @@ This is the first time the system handles a secret: the operator's paid model pr
 1. **Make leaking structurally hard, and isolate tests by construction.**
    - An `ApiKey` value type whose `toString` is redacted, held by `ModelProperties` in place of a `String`, with one narrow accessor used only to set the header. No HTTP wire logging. Actuator limited to `health`.
    - Every test context sets the key and a loopback base URL explicitly. `ServiceProcess` strips `MODEL_PROVIDER_KEY` from child processes. A guard fails any test whose base URL is not loopback.
+   - The real provider host is blocked in every test JVM, including the child JVMs that `ServiceProcess` starts: `-Djdk.net.hosts.file` points at a test-only hosts file that maps `api.together.ai` to an unroutable address (JDK 18+, no new dependency), so even a hard-coded URL fails at once.
    - A sentinel-key search over every captured output.
 2. **Keep the key as a `String`, and mask it in output.** A Logback filter or converter replaces the key's value in log lines, and tests rely on not setting `MODEL_PROVIDER_KEY`.
 
 ## Decision outcome
 
-**Chosen:** option 1. A masking filter only sees what reaches the logger. It cannot catch the key in a record's `toString`, an exception message, a configuration error or a response body, and it needs the key's value at hand in one more place. Relying on the environment being empty fails the moment a reviewer has a key set. With option 1, printing the configuration by accident prints `[redacted]`, and the sentinel search verifies the rest.
+**Chosen:** option 1. A masking filter only sees what reaches the logger. It cannot catch the key in a record's `toString`, an exception message, a configuration error or a response body, and it needs the key's value at hand in one more place. Relying on the environment being empty fails the moment a reviewer has a key set. Blocking the host as well as guarding the base URL matches the spec's own measurement ("the harness blocks the real provider address"). With option 1, printing the configuration by accident prints `[redacted]`, and the sentinel search verifies the rest.
 
 ## Consequences
 

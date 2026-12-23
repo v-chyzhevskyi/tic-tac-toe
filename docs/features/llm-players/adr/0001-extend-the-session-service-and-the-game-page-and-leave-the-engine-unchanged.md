@@ -31,7 +31,7 @@ The model strategy is a new way for an automated player to choose a cell, so it 
 
 ## Decision outcome
 
-**Chosen:** option 1. Four acceptance criteria and the "thinking within 500 ms" target exist only on the page, so leaving the page out would leave them without tasks or tests. The engine needs nothing: a model's cell reaches it as an ordinary sequenced move.
+**Chosen:** option 1. Six acceptance criteria and the "thinking within 500 ms" target exist only on the page, so leaving the page out would leave them without tasks or tests. The engine needs nothing: a model's cell reaches it as an ordinary sequenced move.
 
 ## Consequences
 
