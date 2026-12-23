@@ -143,49 +143,75 @@ Each tactical decision in later sections should trace to one of these seeds. A t
 
 ## 5. Building block view
 
-<!-- 🎯 Why: INTERNAL DECOMPOSITION — modules, containers, datastores. The static topology: who
-     may talk to whom. Without §5, §6 (the flows) has no vocabulary of participants.
-     📋 Write: 1 ¶ on the style (layered / hexagonal / clean / event-driven) + a folder tree + a
-     C4Container block.
-     📌 Draw ONE Container per declared `target_surface` (frontmatter): a fullstack
-     [backend-service, web-frontend] = a backend-API container + a web/SPA container; a
-     [backend-service, mobile-app] = the API + the mobile app. The Container(web, …) line below is
-     just one surface's container — swap/add per what was declared in §4. → _shared/surfaces.md
-     📌 e.g. «web app, content API, media worker, datastore, object store, CDN». -->
+The feature keeps the project's **light hexagonal** layout (project [ADR-0002](../../adr/0002-two-independent-services-hexagonal-light.md)) and adds no module or service. It extends `session-service` and its page, and `engine-service` is unchanged (ADR-0001).
+- The rules that must be provable without Spring or a network live in `session-service/domain`: the widened port, the origin, the thinking budget and the answer reader.
+- The model strategy lives in `app`, because it orchestrates a port (`LanguageModel`), a `Clock` and a helper thread. This mirrors how `SimulationRunner` uses `EnginePort`.
+- The only code that knows Together AI's wire format is one outbound adapter, `adapters/out/model/`, the twin of `adapters/out/engine/`.
+- `StrategyCatalog` stops constructing its strategies itself. `config` builds the strategy list and hands it in: random, rule-based and, only when a key is configured, one model strategy per offered language model. So `domain` never depends on `app`, and `AdaptersLayeringTest` keeps passing.
 
-<One paragraph: layered / hexagonal / clean / event-driven, and why.>
-
-**Internal decomposition:**
+**Internal decomposition** (new = **bold**, changed = *italic*; names are indicative, `tasks` fixes the files):
 
 ```
-<e.g. modules/<feature>/>
-├── domain/       <entities + sentinel errors>
-├── app/          <use cases / services>
-├── infra/        <repository + integration impl>
-├── ports/        <handlers, DTOs, error mapping>
-└── wiring        <self-wiring entry point>
+session-service/src/main/java/com/tictactoe/session/
+├── domain/
+│   ├── *Session*                 + language model per player (null for a non-model player); record(…) takes the move's origin
+│   ├── *ConfirmedMove*           + MoveOrigin (ADR-0006)
+│   ├── **MoveOrigin**            kind STRATEGY | MODEL | FALLBACK, attempts, thinking time, fallback reason (AC-04)
+│   ├── **LanguageModelName**     an offered model's id, validated against the offered list
+│   ├── *ErrorReason*             + provider key refused / credit exhausted / model not available (AC-09),
+│   │                             provider failed unexpectedly / model strategy failed (AC-10b), each with its plain message
+│   ├── **ThinkingBudget**        deadline = asked-at + thinking time, attempts, cause of the last failure (ADR-0003)
+│   ├── **AnswerReader**          strict JSON {"cell": 1..9} → empty cell or an unusable reason (ADR-0005)
+│   ├── **typed exceptions**      language model not offered / not allowed for this strategy (AC-03), model unavailable:
+│   │                             no key (AC-13), model-session limit reached (AC-14)
+│   └── strategy/
+│       ├── *Strategy*            ProposedMove choose(Board, Player) throws InterruptedException (ADR-0002)
+│       ├── **ProposedMove**, **StrategyFailure**
+│       ├── *RandomStrategy*, *RuleBasedStrategy*   return origin STRATEGY
+│       └── *StrategyCatalog*     injected strategies; resolves (strategy, language model); knows model availability
+├── app/
+│   ├── **ModelStrategy**         implements Strategy: prompt → attempt on a helper virtual thread → AnswerReader →
+│   │                             model move, retry with reason, fallback, or StrategyFailure (ADR-0003, ADR-0004)
+│   ├── **LanguageModel** (port)  ModelOutcome ask(LanguageModelName, ModelPrompt)
+│   ├── **ModelOutcome**          sealed: Answer(text) | Temporary(cause) | Permanent(kind) | Unexpected (ADR-0004)
+│   ├── *CreateSession*           validates language models and the no-key rule; reserves a model-session slot (AC-03, AC-13, AC-14)
+│   └── *SimulationRunner*        choose → pause max(0, pace − thinking time) → submit → record with origin;
+│                                 StrategyFailure → errored with its reason (AC-10, AC-17)
+├── adapters/in/web/              *DTOs*: language model per player in create + details, origin on each move,
+│                                 model availability + offered list in the strategies response; *ProblemDetailsAdvice*: new 422s
+├── adapters/out/model/           **TogetherLanguageModel** (RestClient, explicit timeouts, status classification) + request/response records
+├── adapters/out/memory/          *InMemorySessionRepository*: model-session counter reserved and released with the running-session slot
+└── config/                       **ModelProperties** (key, base URL, offered list + default, attempts, thinking time, attempt limit,
+                                  model-session limit; validated in the compact constructor), *SessionConfig* wiring
+session-service/src/main/resources/static/index.html   *language model pickers, unavailable state, origin column, thinking state*
 ```
 
-**C4 Container (L2):** <!-- syntax → references/c4-mermaid-syntax.md. Real names, no <placeholder> stubs. ONE Container per declared target_surface (frontmatter); the web container below is one example surface. -->
+**C4 Container (L2):** <!-- one Container per declared target_surface: session-service (backend-service), Game page (web-frontend); engine-service is an unchanged neighbour -->
 
 ```mermaid
 C4Container
-    title <feature> — Containers
+    title llm-players - Containers
 
-    Person(actor, "<Actor>")
+    Person(viewer, "demo viewer", "Chooses strategies and language models, presses Start, watches origins and thinking")
+    Person(reviewer, "hiring reviewer", "Runs tests without a key, inspects session details")
+    Person(operator, "operator", "Sets the key, the offered language models and lower limits")
 
-    Container_Boundary(app, "<Our system>") {
-        Container(web, "<Web/UI>", "<technology>", "<purpose>")
-        Container(api, "<API/handler>", "<technology>", "<purpose>")
-        ContainerDb(db, "<Datastore>", "<technology>", "<purpose>")
+    Container_Boundary(ttt, "Distributed Tic Tac Toe") {
+        Container(page, "Game page", "Static HTML + vanilla JS, EventSource", "web-frontend: model and language model pickers, origin per move, thinking state; served by session-service")
+        Container(session, "session-service", "Java 21, Spring Boot 4 MVC, virtual threads, port 8080", "backend-service: sessions, strategies incl. the model strategy and its thinking budget, provider client, limits, SSE feed")
+        ContainerDb(sessionStore, "Session store", "In-process ConcurrentHashMap", "Sessions with language model per player, confirmed moves with origin, running and model-session counters")
+        Container(engine, "engine-service", "Java 21, Spring Boot 4 MVC, port 8081", "Unchanged: games, sequenced idempotent move checks, win and draw")
     }
 
-    System_Ext(ext, "<External>", "<purpose>")
+    System_Ext(provider, "model provider (Together AI)", "Hosted, paid language models, chat-completions API")
 
-    Rel(actor, web, "<interaction>", "<protocol>")
-    Rel(web, api, "<calls>")
-    Rel(api, db, "<reads/writes>", "<driver>")
-    Rel(api, ext, "<emits>", "<protocol>")
+    Rel(viewer, page, "Uses", "Desktop browser")
+    Rel(page, session, "Reads offered strategies and models, creates and starts a session, follows its stream", "HTTP/JSON, text/event-stream")
+    Rel(reviewer, session, "Fetches session details with move origins", "HTTP/JSON")
+    Rel(operator, session, "Configures key, offered models, limits", "Environment, application.yml")
+    Rel(session, sessionStore, "Reads and writes, atomic per session")
+    Rel(session, engine, "Creates a game, submits sequenced moves", "HTTP/JSON, timeouts + bounded retry")
+    Rel(session, provider, "Asks the chosen language model for one cell, at most 3 attempts per move", "HTTPS/JSON, bearer key, timeouts")
 ```
 
 ## 6. Runtime view
