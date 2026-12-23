@@ -25,6 +25,7 @@ authors no contract.
 | D-2 | Status mapping | Owner rule: **business-rule error → 422, resource-state conflict → 409**, malformed request → 400. So `session.limit_reached` and `session.unknown_strategy` → 422, and `session.already_started` → 409. The engine keeps ADR-0003 (409 sequence conflict, 422 game rules, 404 unknown game), which already fits this rule |
 | D-3 | Malformed-request 400 | **Accepted** as a sequence gap. Transport-level validation, not a domain flow (see back-feed) |
 | D-4 | Strategy catalog | **Added** `GET /api/v1/strategies`, so the page reads the allow-list instead of hardcoding it (US-01, AC-02, StrategyCatalog) |
+| D-5 | Assignment endpoints | **Added** the assignment's own paths as aliases of the same operations: no `/api/v1` prefix, `/games/{id}/move`, `/sessions/{id}/simulate`. `seq` is optional (omitted = the next move, not safe to resend), and create needs no body (default rule-based for X, random for O) |
 
 **Upstream TBDs closed here** (each is an `<!-- TBD (api) -->` marker in `data-model.md`. Remove the
 markers when that file is next touched. This skill does not edit sources):

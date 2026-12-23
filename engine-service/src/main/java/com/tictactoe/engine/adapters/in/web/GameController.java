@@ -19,9 +19,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** The engine's HTTP face: create a game, submit a sequenced move, read a game. */
+/**
+ * The engine's HTTP face: create a game, submit a move, read a game. Every path also answers
+ * without {@code /api/v1}, and {@code /move} is {@code /moves}: the assignment's own endpoints.
+ */
 @RestController
-@RequestMapping("/api/v1/games")
+@RequestMapping({"/api/v1/games", "/games"})
 class GameController {
 
   private final CreateGame createGame;
@@ -49,22 +52,24 @@ class GameController {
     return withGameId(gameId, () -> GameDto.of(getGame.execute(gameId)));
   }
 
-  @PostMapping("/{gameId}/moves")
+  @PostMapping({"/{gameId}/moves", "/{gameId}/move"})
   MoveConfirmationDto submit(@PathVariable UUID gameId, @RequestBody MoveSubmission move) {
-    if (move.seq() == null
-        || move.seq() < 1
+    if ((move.seq() != null && move.seq() < 1)
         || move.player() == null
         || move.cell() == null
         || move.cell().row() == null
         || move.cell().col() == null) {
       throw new InvalidMoveRequestException();
     }
+    int row = move.cell().row();
+    int col = move.cell().col();
     return withGameId(
         gameId,
         () ->
             MoveConfirmationDto.of(
-                submitMove.execute(
-                    gameId, move.seq(), move.player(), move.cell().row(), move.cell().col())));
+                move.seq() == null
+                    ? submitMove.executeNext(gameId, move.player(), row, col)
+                    : submitMove.execute(gameId, move.seq(), move.player(), row, col)));
   }
 
   private static <T> T withGameId(UUID gameId, Supplier<T> action) {

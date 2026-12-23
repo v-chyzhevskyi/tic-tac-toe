@@ -34,6 +34,9 @@ info:
     (AC-16). Every reason and message in it is the system's own fixed wording. The engine-service API is
     unchanged and remains the only authority on a game.
 
+    Every path also answers without the `/api/v1` prefix, and `.../simulate` is the same operation as
+    `.../start`: these are the endpoints as the assignment writes them.
+
 servers:
   - url: http://localhost:8080
     description: session-service (local run; the only service published in docker compose)
@@ -98,7 +101,8 @@ paths:
         Creates a session in state CREATED with a strategy per automated player and, for each model player,
         its language model. Makes **no** provider call (Start p95 ≤ 300 ms, spec §6). Checked in this order,
         and a refused create leaves no session and no slot:
-        1. a strategy field missing → 400 `session.invalid_request`;
+        1. a malformed body → 400 `session.invalid_request`; an omitted strategy, or no body at all, is not an
+           error but the default (X = rule-based, O = random);
         2. a strategy is `model` and no model provider key is configured → 422 `session.model_unavailable` (AC-13);
         3. a strategy is not offered → 422 `session.unknown_strategy`, with `availableStrategies` (auto-play-game AC-02);
         4. for X, then O: the strategy is `model` and the language model is missing or not in the offered list
@@ -114,7 +118,7 @@ paths:
         Not idempotent, as before: a retried create makes a second, independent session.
       operationId: createSession
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema: { $ref: "#/components/schemas/SessionCreate" }
@@ -164,7 +168,7 @@ paths:
                 startedAt: null
                 endedAt: null
         "400":
-          description: Malformed request — body missing, not JSON, a strategy field missing, or a field of the wrong JSON type
+          description: Malformed request — not JSON, an unknown field, or a field of the wrong JSON type
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -172,7 +176,7 @@ paths:
                 type: "urn:tictactoe:problem:invalid-request"
                 title: Invalid request
                 status: 400
-                detail: "Both strategyX and strategyO are required."
+                detail: "The body is optional JSON: strategyX, strategyO, languageModelX, languageModelO."
                 code: session.invalid_request
         "422":
           description: A business rule refuses the create. No session is created and no slot is held
@@ -565,7 +569,6 @@ components:
         is a business error (422), not a schema violation. `languageModelX` / `languageModelO` are required
         by rule **iff** that player's strategy is `model`, and refused otherwise (AC-03). Omitting a field
         and sending null are the same. The key is never part of a request (spec §6.1)
-      required: [strategyX, strategyO]
       additionalProperties: false
       properties:
         strategyX: { $ref: "#/components/schemas/StrategyId" }

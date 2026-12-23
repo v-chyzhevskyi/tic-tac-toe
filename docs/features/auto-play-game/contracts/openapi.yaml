@@ -28,6 +28,10 @@ info:
     reviewer can fetch a session's details and, separately, the engine's own view of its game to check that
     both agree.
 
+    Every path also answers without the `/api/v1` prefix; `.../move` is the same operation as `.../moves`,
+    and `.../simulate` the same as `.../start`. These are the endpoints as the assignment writes them.
+    Links in responses always use the `/api/v1` form.
+
 servers:
   - url: http://localhost:8080
     description: session-service (local run; the only service published in docker compose)
@@ -116,7 +120,8 @@ paths:
       tags: [engine]
       summary: Submit a sequenced move
       description: |
-        Submits move `seq` for `player` at `cell`. Evaluated inside one atomic per-game update, in this
+        Submits move `seq` for `player` at `cell`. Without `seq` it is the game's next move, numbered inside
+        the same atomic update; such a move is not safe to resend, so the session always sends `seq`. Evaluated inside one atomic per-game update, in this
         order (ADR-0003, Flow 6). The order matters:
         1. unknown game → 404 `game.not_found` (AC-09);
         2. `seq ≤ N` and `player` is not the player who made move `seq` → 422 `game.out_of_turn`
@@ -176,7 +181,7 @@ paths:
                     winningLine: [{ row: 0, col: 0 }, { row: 0, col: 1 }, { row: 0, col: 2 }]
                     appliedAt: "2026-01-01T00:00:05Z"
         "400":
-          description: Malformed request — missing field, wrong type, unknown `player` value, or `seq < 1`
+          description: Malformed request — missing `player` or `cell`, wrong type, unknown `player` value, or `seq < 1`
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -184,7 +189,7 @@ paths:
                 type: "urn:tictactoe:problem:invalid-request"
                 title: Invalid request
                 status: 400
-                detail: "The move must have a move number of 1 or more, a player and a cell."
+                detail: "The move must have a player and a cell. A move number is optional, from 1."
                 code: game.invalid_request
         "404":
           $ref: "#/components/responses/GameNotFound"
@@ -272,7 +277,7 @@ paths:
         harmless (AC-04). There is deliberately no GET on this path: sessions are never listed (AC-16).
       operationId: createSession
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema: { $ref: "#/components/schemas/SessionCreate" }
@@ -302,7 +307,7 @@ paths:
                 moves: []
                 error: null
         "400":
-          description: Malformed request — body missing, not JSON, or a strategy field missing
+          description: Malformed request — not JSON, an unknown field, or a field of the wrong JSON type
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -310,7 +315,7 @@ paths:
                 type: "urn:tictactoe:problem:invalid-request"
                 title: Invalid request
                 status: 400
-                detail: "Both strategyX and strategyO are required."
+                detail: "The body is optional JSON: strategyX, strategyO, languageModelX, languageModelO."
                 code: session.invalid_request
         "422":
           description: A business rule refuses the create — a strategy is not offered (AC-02), or the running-session limit is reached (AC-03). No session is created.
@@ -633,13 +638,13 @@ components:
     # ── engine-service ──
     MoveSubmission:
       type: object
-      required: [seq, player, cell]
+      required: [player, cell]
       additionalProperties: false
       properties:
         seq:
           type: integer
           minimum: 1
-          description: Move number, from 1 with no gaps. Values above N + 1 are refused by the sequence rule (409), not by the schema
+          description: Move number, from 1 with no gaps. Omitted or null means the next move. Values above N + 1 are refused by the sequence rule (409), not by the schema
         player: { $ref: "#/components/schemas/Player" }
         cell: { $ref: "#/components/schemas/CellInput" }
     MoveConfirmation:
@@ -699,8 +704,7 @@ components:
           items: { $ref: "#/components/schemas/StrategyId" }
     SessionCreate:
       type: object
-      description: The strategy fields are free strings on purpose. A value outside the catalog is the business error `session.unknown_strategy` (422, with the offered list), not a schema violation (AC-02)
-      required: [strategyX, strategyO]
+      description: The strategy fields are free strings on purpose. A value outside the catalog is the business error `session.unknown_strategy` (422, with the offered list), not a schema violation (AC-02). An omitted or null strategy, or no body at all, means the defaults (rule-based for X, random for O)
       additionalProperties: false
       properties:
         strategyX: { $ref: "#/components/schemas/StrategyId" }

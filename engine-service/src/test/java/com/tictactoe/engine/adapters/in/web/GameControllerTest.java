@@ -156,12 +156,47 @@ class GameControllerTest {
     assertProblem(move(id, 6, "O", 2, 2), 422, "game-already-over", "game.already_over");
   }
 
+  @Test
+  void theAssignmentsPathsPlayAWholeGameWithoutMoveNumbers() throws Exception {
+    String id = json.readTree(post("/games", null).body()).get("id").asString();
+    String path = "/games/" + id + "/move";
+
+    assertThat(json.readTree(post(path, unnumbered("X", 0, 0)).body()).get("seq").asInt())
+        .isEqualTo(1);
+    post(path, unnumbered("O", 1, 1));
+    post(path, unnumbered("X", 0, 1));
+    post(path, unnumbered("O", 2, 1));
+    HttpResponse<String> winning = post(path, unnumbered("X", 0, 2));
+
+    assertThat(winning.statusCode()).isEqualTo(200);
+    assertThat(json.readTree(winning.body()).get("status").asString()).isEqualTo("WON");
+    HttpResponse<String> game = get("/games/" + id);
+    assertThat(game.statusCode()).isEqualTo(200);
+    assertThat(game.body()).isEqualTo(get("/api/v1/games/" + id).body());
+    assertThat(json.readTree(game.body()).get("moves")).hasSize(5);
+    assertProblem(post(path, unnumbered("O", 2, 2)), 422, "game-already-over", "game.already_over");
+  }
+
+  @Test
+  void aMoveWithoutANumberStillObeysTheRules() throws Exception {
+    String id = newGame();
+    String path = "/games/" + id + "/move";
+    post(path, unnumbered("X", 0, 0));
+
+    assertProblem(post(path, unnumbered("X", 1, 1)), 422, "out-of-turn", "game.out_of_turn");
+    assertProblem(post(path, unnumbered("O", 0, 0)), 422, "cell-occupied", "game.cell_occupied");
+    assertProblem(
+        post("/games/" + UUID.randomUUID() + "/move", unnumbered("X", 0, 0)),
+        404,
+        "game-not-found",
+        "game.not_found");
+  }
+
   @ParameterizedTest
   @ValueSource(
       strings = {
         "{\"seq\":0,\"player\":\"X\",\"cell\":{\"row\":0,\"col\":0}}",
         "{\"seq\":1,\"player\":\"X\"}",
-        "{\"player\":\"X\",\"cell\":{\"row\":0,\"col\":0}}",
         "{\"seq\":1,\"cell\":{\"row\":0,\"col\":0}}",
         "{\"seq\":1,\"player\":\"Z\",\"cell\":{\"row\":0,\"col\":0}}",
         "{\"seq\":\"one\",\"player\":\"X\",\"cell\":{\"row\":0,\"col\":0}}",
@@ -176,7 +211,7 @@ class GameControllerTest {
 
     assertProblem(response, 400, "invalid-request", "game.invalid_request");
     assertThat(json.readTree(response.body()).get("detail").asString())
-        .isEqualTo("The move must have a move number of 1 or more, a player and a cell.");
+        .isEqualTo("The move must have a player and a cell. A move number is optional, from 1.");
   }
 
   private void assertProblem(HttpResponse<String> response, int status, String type, String code)
@@ -195,6 +230,10 @@ class GameControllerTest {
 
   private String newGame() throws Exception {
     return json.readTree(post("/api/v1/games", null).body()).get("id").asString();
+  }
+
+  private static String unnumbered(String player, int row, int col) {
+    return "{\"player\":\"%s\",\"cell\":{\"row\":%d,\"col\":%d}}".formatted(player, row, col);
   }
 
   private HttpResponse<String> move(String gameId, int seq, String player, int row, int col)

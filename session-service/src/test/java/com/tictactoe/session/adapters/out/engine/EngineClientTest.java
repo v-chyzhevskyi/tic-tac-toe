@@ -156,7 +156,7 @@ class EngineClientTest {
     stubProblem(
         400,
         "urn:tictactoe:problem:invalid-request",
-        "The move must have a move number of 1 or more, a player and a cell.");
+        "The move must have a player and a cell. A move number is optional, from 1.");
 
     EngineOutcome outcome = client.submitMove(GAME, 1, Player.X, new Cell(0, 0));
 

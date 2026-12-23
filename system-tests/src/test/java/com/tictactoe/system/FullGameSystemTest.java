@@ -155,6 +155,30 @@ class FullGameSystemTest {
         .isLessThanOrEqualTo(LIVE_DELAY_P95.toMillis());
   }
 
+  /** The assignment's own endpoints, exactly as it writes them, from create to a result. */
+  @Test
+  void theAssignmentsEndpointsPlayAFullGame() throws Exception {
+    HttpResponse<String> created = post("/sessions", null);
+    assertThat(created.statusCode()).isEqualTo(201);
+    String id = field(created.body(), "id");
+    BlockingQueue<Event> queue = follow(id);
+    assertThat(post("/sessions/" + id + "/simulate", null).statusCode()).isEqualTo(202);
+    Event event;
+    do {
+      event = queue.poll(30, TimeUnit.SECONDS);
+      assertThat(event).as("an SSE event of " + id + " within 30 s").isNotNull();
+    } while (event.name().equals("move"));
+
+    assertThat(event.name()).isEqualTo("finished");
+    String details = session.get("/sessions/" + id).body();
+    HttpResponse<String> game = engine.get("/games/" + field(details, "gameId"));
+    assertThat(game.statusCode()).isEqualTo(200);
+    assertThat(field(details, "gameStatus"))
+        .isIn("WON", "DRAW")
+        .isEqualTo(field(game.body(), "status"));
+    assertThat(arrayOf(details, "board")).isEqualTo(arrayOf(game.body(), "board"));
+  }
+
   /** No key reaches the child process: the model strategy is unavailable (AC-13, AC-18). */
   @Test
   void withoutAKeyTheModelStrategyIsReportedUnavailable() throws Exception {

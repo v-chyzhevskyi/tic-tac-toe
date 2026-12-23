@@ -88,7 +88,7 @@ class ProblemDetailsAdvice {
             URN + "invalid-request",
             "Invalid request",
             400,
-            "The move must have a move number of 1 or more, a player and a cell.",
+            "The move must have a player and a cell. A move number is optional, from 1.",
             "game.invalid_request"));
   }
 

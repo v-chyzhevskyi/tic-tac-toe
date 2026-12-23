@@ -15,6 +15,11 @@ import java.util.UUID;
  */
 public class CreateSession {
 
+  /** The players of a create that names no strategy; the page preselects the same two. */
+  static final String DEFAULT_STRATEGY_X = "rule-based";
+
+  static final String DEFAULT_STRATEGY_O = "random";
+
   private final StrategyCatalog catalog;
   private final SessionRepository sessions;
   private final Clock clock;
@@ -35,18 +40,20 @@ public class CreateSession {
   }
 
   /**
-   * Checked in the contract's order (openapi createSession): the model strategy without a key, an
-   * unknown strategy, a missing or unoffered language model (X, then O; never defaulted), a
-   * language model for a non-model strategy (X, then O), then the running-session and the
-   * model-session limits.
+   * A null strategy is that player's default. Checked in the contract's order (openapi
+   * createSession): the model strategy without a key, an unknown strategy, a missing or unoffered
+   * language model (X, then O; never defaulted), a language model for a non-model strategy (X, then
+   * O), then the running-session and the model-session limits.
    */
   public Session execute(
       String strategyX, String languageModelX, String strategyO, String languageModelO) {
-    if (catalog.isUnavailableModel(strategyX) || catalog.isUnavailableModel(strategyO)) {
+    String nameX = strategyX == null ? DEFAULT_STRATEGY_X : strategyX;
+    String nameO = strategyO == null ? DEFAULT_STRATEGY_O : strategyO;
+    if (catalog.isUnavailableModel(nameX) || catalog.isUnavailableModel(nameO)) {
       throw new ModelUnavailableException();
     }
-    StrategyName x = catalog.validate(strategyX);
-    StrategyName o = catalog.validate(strategyO);
+    StrategyName x = catalog.validate(nameX);
+    StrategyName o = catalog.validate(nameO);
     LanguageModelName modelX = catalog.validateLanguageModel(x, languageModelX);
     LanguageModelName modelO = catalog.validateLanguageModel(o, languageModelO);
     catalog.requireNoLanguageModel(x, languageModelX);

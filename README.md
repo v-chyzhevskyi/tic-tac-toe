@@ -150,12 +150,49 @@ Nothing needs it: every recipe runs a command from this README.
 
 ## API
 
-The page uses the session service only:
+Every path also answers without the `/api/v1` prefix. That gives the endpoints exactly as the
+assignment writes them:
+
+| Assignment | Same as | Service |
+|---|---|---|
+| `POST /games/{gameId}/move` | `POST /api/v1/games/{gameId}/moves` | engine (8081) |
+| `GET /games/{gameId}` | `GET /api/v1/games/{gameId}` | engine (8081) |
+| `POST /sessions` | `POST /api/v1/sessions` | session (8080) |
+| `POST /sessions/{sessionId}/simulate` | `POST /api/v1/sessions/{sessionId}/start` | session (8080) |
+| `GET /sessions/{sessionId}` | `GET /api/v1/sessions/{sessionId}` | session (8080) |
+
+A whole game from the command line (with `./run.sh`; Docker does not publish the engine):
+
+```bash
+curl -X POST localhost:8080/sessions                        # no body: X rule-based, O random
+curl -X POST localhost:8080/sessions/<sessionId>/simulate   # 202: the game plays in the background
+curl localhost:8080/sessions/<sessionId>                    # state, board, moves and the gameId
+curl localhost:8081/games/<gameId>                          # the engine's own view of that game
+```
+
+Three choices to know about:
+
+- `simulate` returns at once and the game plays on at about one move a second, so the page can show it
+  live. Poll the session, or follow its events, for the result.
+- The session and the engine's game have separate ids. The game is created when the simulation starts,
+  and the session details show its `gameId`.
+- `seq`, the move number, is optional. Without it the engine takes the move as the next one, but then a
+  resend after a timeout is not recognised as a repeat. The session service always sends it.
+
+**Engine service (8081):**
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/v1/games` | Create an empty game |
+| POST | `/api/v1/games/{id}/moves` | Submit a move, for example `{"player":"X","cell":{"row":0,"col":0},"seq":1}`. Returns the board and status |
+| GET | `/api/v1/games/{id}` | The game: board, status, winner and moves |
+
+**Session service (8080)**, the only one the page uses:
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/v1/strategies` | Strategies on offer (`random`, `rule-based`, and `model` with a key), plus the model strategy's availability and offered language models |
-| POST | `/api/v1/sessions` | Create a session with a strategy for X and O, and a language model for each model player |
+| POST | `/api/v1/sessions` | Create a session with a strategy for X and O (default: `rule-based` and `random`), and a language model for each model player |
 | POST | `/api/v1/sessions/{id}/start` | Start its game in the background (202) |
 | GET | `/api/v1/sessions/{id}` | The session: state, confirmed moves, board, result or error |
 | GET | `/api/v1/sessions/{id}/events` | SSE: one `move` per confirmed move, then `finished` or `errored`. Honours `Last-Event-ID` |

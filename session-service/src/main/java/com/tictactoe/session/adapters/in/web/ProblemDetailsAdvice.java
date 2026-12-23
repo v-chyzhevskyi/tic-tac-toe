@@ -143,7 +143,7 @@ class ProblemDetailsAdvice {
             "session.already_started"));
   }
 
-  @ExceptionHandler({InvalidSessionRequestException.class, HttpMessageNotReadableException.class})
+  @ExceptionHandler(HttpMessageNotReadableException.class)
   ResponseEntity<Problem> invalidRequest() {
     return respond(
         HttpStatus.BAD_REQUEST,
@@ -151,7 +151,7 @@ class ProblemDetailsAdvice {
             URN + "invalid-request",
             "Invalid request",
             400,
-            "Both strategyX and strategyO are required.",
+            "The body is optional JSON: strategyX, strategyO, languageModelX, languageModelO.",
             "session.invalid_request"));
   }
 
