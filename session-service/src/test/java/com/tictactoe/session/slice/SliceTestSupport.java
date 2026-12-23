@@ -66,6 +66,9 @@ abstract class SliceTestSupport {
     registry.add("model.offered[0]", () -> "test/model-a");
     registry.add("model.offered[1]", () -> "test/model-b");
     registry.add("model.default", () -> "test/model-a");
+    // Short budgets keep model games quick; both are at their lower bounds' neighbourhood.
+    registry.add("model.thinking-time", () -> "2s");
+    registry.add("model.attempt-limit", () -> "1s");
   }
 
   @Value("${local.server.port}")
@@ -103,6 +106,33 @@ abstract class SliceTestSupport {
     BlockingQueue<Event> queue = open(id);
     assertThat(post("/api/v1/sessions/" + id + "/start", null).statusCode()).isEqualTo(202);
     return collect(id, queue, within);
+  }
+
+  /** Like {@link #play}, for a create body with language models. */
+  Followed playWith(String body, Duration within) throws Exception {
+    String id = createWith(body);
+    BlockingQueue<Event> queue = open(id);
+    assertThat(post("/api/v1/sessions/" + id + "/start", null).statusCode()).isEqualTo(202);
+    return collect(id, queue, within);
+  }
+
+  String createWith(String body) throws Exception {
+    HttpResponse<String> created = post("/api/v1/sessions", body);
+    assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+    return json.readTree(created.body()).get("id").asString();
+  }
+
+  /** X asks test/model-a; O plays random. */
+  static final String MODEL_VS_RANDOM =
+      "{\"strategyX\":\"model\",\"languageModelX\":\"test/model-a\",\"strategyO\":\"random\"}";
+
+  /** X asks test/model-a, O asks test/model-b. */
+  static final String MODEL_VS_MODEL =
+      "{\"strategyX\":\"model\",\"languageModelX\":\"test/model-a\","
+          + "\"strategyO\":\"model\",\"languageModelO\":\"test/model-b\"}";
+
+  static List<Event> moves(Followed followed) {
+    return followed.events().stream().filter(e -> e.name().equals("move")).toList();
   }
 
   String create(String x, String o) throws Exception {
