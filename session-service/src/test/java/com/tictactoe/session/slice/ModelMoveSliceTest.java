@@ -3,6 +3,7 @@ package com.tictactoe.session.slice;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -159,6 +160,36 @@ class ModelMoveSliceTest extends SliceTestSupport {
             assertThat(origin.get("fallbackReason").asString()).isEqualTo("NO_USABLE_ANSWER");
           });
       assertThat(PROVIDER_STUB.requests()).hasSize(27);
+      assertOnlyConfirmedMovesWereStreamed(followed);
+    }
+
+    /**
+     * Spec §6 Game duration: at the worst-case delay every move spends its whole thinking budget,
+     * and the game still ends within 9 budgets plus 9 paces (slice config: 2 s and 0.5 s) and a
+     * margin for engine time.
+     */
+    @Test
+    void aGameAtTheWorstCaseDelayEndsWithinNineThinkingBudgetsAndPaces() throws Exception {
+      PROVIDER_STUB.delay(Duration.ofMillis(1_500));
+      Duration bound = Duration.ofSeconds(2).plusMillis(500).multipliedBy(9).plusSeconds(3);
+      String id = createWith(MODEL_VS_MODEL);
+      BlockingQueue<Event> queue = open(id);
+      Instant started = Instant.now();
+      assertThat(post("/api/v1/sessions/" + id + "/start", null).statusCode()).isEqualTo(202);
+
+      Followed followed = collect(id, queue, GAME);
+
+      assertThat(followed.terminal().name()).isEqualTo("finished");
+      assertThat(followed.moveSeqs()).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9);
+      assertThat(Duration.between(started, followed.terminal().receivedAt()))
+          .isLessThanOrEqualTo(bound);
+      assertThat(moves(followed))
+          .allSatisfy(move -> {
+            JsonNode origin = move.data().get("origin");
+            assertThat(origin.get("kind").asString()).isEqualTo("FALLBACK");
+            assertThat(origin.get("fallbackReason").asString()).isEqualTo("NO_ANSWER_IN_TIME");
+            assertThat(origin.get("thinkingTimeMs").asLong()).isBetween(1_900L, 2_000L);
+          });
       assertOnlyConfirmedMovesWereStreamed(followed);
     }
   }
