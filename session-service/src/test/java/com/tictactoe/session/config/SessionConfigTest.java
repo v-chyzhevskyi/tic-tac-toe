@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
 
 @SpringBootTest
 class SessionConfigTest {
@@ -91,6 +92,18 @@ class SessionConfigTest {
       helpers.execute(() -> virtual.complete(Thread.currentThread().isVirtual()));
       assertThat(virtual.get(5, TimeUnit.SECONDS)).isTrue();
     }
+  }
+
+  /** The test context cache pauses (stops) and restarts contexts; only a close stops play. */
+  @Test
+  void aPausedAndRestartedContextStillRunsSimulations() throws Exception {
+    ConfigurableApplicationContext configurable = (ConfigurableApplicationContext) context;
+    configurable.stop();
+    configurable.start();
+
+    CompletableFuture<Boolean> ran = new CompletableFuture<>();
+    simulationExecutor.execute(() -> ran.complete(true));
+    assertThat(ran.get(5, TimeUnit.SECONDS)).isTrue();
   }
 
   @Test
