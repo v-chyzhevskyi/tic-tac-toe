@@ -6,15 +6,18 @@ single page shows the moves live. The source of truth for structure and conventi
 
 ## Commands
 
-| What | Command |
-|---|---|
-| Build everything (compile + lint + all tests) | `./gradlew build` |
-| Tests only | `./gradlew test` (one module: `./gradlew :engine-service:test`) |
-| Lint / fix formatting | `./gradlew spotlessCheck` / `./gradlew spotlessApply` |
-| Run locally | `./run.sh` (engine :8081, session + page :8080; Ctrl+C stops both) |
-| Run in Docker | `docker compose up --build` (verified in CI only) |
+| What | Command | `just` |
+|---|---|---|
+| Build everything (compile + lint + all tests) | `./gradlew build` | |
+| Pre-PR gate (lint + tests) | `./gradlew spotlessCheck compileTestJava test` | `just` / `just check` |
+| Compile without tests | `./gradlew assemble` | `just install` |
+| Tests only | `./gradlew test` (one module: `./gradlew :engine-service:test`) | `just test` |
+| Lint / fix formatting | `./gradlew spotlessCheck compileTestJava` / `./gradlew spotlessApply` | `just lint` / `just fmt` |
+| Run locally | `./run.sh` (engine :8081, session + page :8080; Ctrl+C stops both) | `just run` |
+| Run in Docker | `docker compose up --build` (verified in CI only) | `just up` |
 
-Java 21 via Gradle toolchain. Run `./gradlew spotlessApply` before committing; CI fails on `spotlessCheck`.
+Java 21 via Gradle toolchain. Run `./gradlew spotlessApply` (`just fmt`) before committing; CI fails on `spotlessCheck`.
+The `justfile` is optional: each recipe only wraps the command beside it, so never make a script, CI step or doc depend on `just`.
 
 ## Modules
 
