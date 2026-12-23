@@ -7,7 +7,7 @@
 |---|---|---|---|---|---|---|
 | T01 | [Add MoveOrigin to confirmed moves, the five provider/strategy error kinds, and a language model per player to Session](T01-move-origin-error-kinds-and-language-models.md) | domain | candidate (take-home author) | M | — | done |
 | T02 | [Widen the Strategy port to return a ProposedMove, and make the loop choose, then pause the remainder of the pace](T02-widen-strategy-port-and-choose-then-pause.md) | app | candidate (take-home author) | M | T01 | done |
-| T03 | [Implement ThinkingBudget: one deadline, attempts, per-attempt wait and the fallback-reason rule](T03-thinking-budget.md) | domain | candidate (take-home author) | S | T01 | todo |
+| T03 | [Implement ThinkingBudget: one deadline, attempts, per-attempt wait and the fallback-reason rule](T03-thinking-budget.md) | domain | candidate (take-home author) | S | T01 | done |
 | T04 | [Implement the strict AnswerReader: {"cell": 1..9} naming an empty cell, or an unusable reason](T04-answer-reader.md) | domain | candidate (take-home author) | S | — | done |
 | T05 | [Add ModelProperties with a redacting ApiKey, validated bounds and the model.* block in application.yml](T05-model-properties-and-api-key.md) | wiring | candidate (take-home author) | S | — | done |
 | T06 | [Implement ModelStrategy behind a LanguageModel port: attempt on a helper thread, retry with the reason, fallback, or StrategyFailure](T06-model-strategy.md) | app | candidate (take-home author) | M | T02, T03, T04 | todo |
