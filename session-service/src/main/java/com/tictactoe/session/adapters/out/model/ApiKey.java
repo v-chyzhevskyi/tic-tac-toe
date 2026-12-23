@@ -36,6 +36,32 @@ public final class ApiKey {
     return value;
   }
 
+  /**
+   * The text with every run of four or more consecutive characters of the key replaced, so a
+   * provider body that echoes the key, whole or in part, can be logged at DEBUG (ADR-0007).
+   */
+  String redactIn(String text) {
+    if (value == null || text == null) {
+      return text;
+    }
+    StringBuilder out = new StringBuilder(text.length());
+    int i = 0;
+    while (i < text.length()) {
+      int run = 0;
+      while (i + run < text.length() && value.contains(text.substring(i, i + run + 1))) {
+        run++;
+      }
+      if (run >= 4) {
+        out.append("[redacted]");
+        i += run;
+      } else {
+        out.append(text.charAt(i));
+        i++;
+      }
+    }
+    return out.toString();
+  }
+
   @Override
   public String toString() {
     return "ApiKey[redacted]";

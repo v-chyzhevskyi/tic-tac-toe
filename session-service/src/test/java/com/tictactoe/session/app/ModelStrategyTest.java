@@ -3,6 +3,8 @@ package com.tictactoe.session.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
 import com.tictactoe.session.domain.Board;
 import com.tictactoe.session.domain.Cell;
 import com.tictactoe.session.domain.ErrorReason;
@@ -24,6 +26,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
@@ -376,6 +379,36 @@ class ModelStrategyTest {
         .doesNotContain("SECRET-ANSWER-TEXT")
         .doesNotContain("Empty cells")
         .doesNotContain("not a JSON object");
+  }
+
+  @Test
+  void anUnusableAnswerAndAFallbackAreWarnings(CapturedOutput output) throws Exception {
+    fake.answers("a").answers("b").answers("c");
+
+    strategy().choose(CENTRE_TAKEN, Player.O);
+
+    assertThat(output.getAll().lines().filter(l -> l.contains("unusable answer")))
+        .hasSize(3)
+        .allMatch(l -> l.contains("WARN"));
+    assertThat(output.getAll().lines().filter(l -> l.contains("fell back")))
+        .singleElement()
+        .matches(l -> l.contains("WARN"));
+  }
+
+  @Test
+  void atDebugAnUnusableAnswerNamesItsReasonButNeverTheAnswer(CapturedOutput output)
+      throws Exception {
+    fake.answers("SECRET-ANSWER-TEXT 7").answers("{\"cell\": 1}");
+    Logger logger = (Logger) LoggerFactory.getLogger(ModelStrategy.class);
+    Level before = logger.getLevel();
+    logger.setLevel(Level.DEBUG);
+    try {
+      strategy().choose(CENTRE_TAKEN, Player.O);
+    } finally {
+      logger.setLevel(before);
+    }
+
+    assertThat(output.getAll()).contains("not a JSON object").doesNotContain("SECRET-ANSWER-TEXT");
   }
 
   @Test

@@ -90,6 +90,19 @@ model. A crafted request naming another model is refused.
 | `model.attempt-limit` | 5s | 1s–10s, and not above the thinking time |
 | `model.session-limit` | 5 | 1–5 sessions with a model player at once |
 
+**Diagnosing a live provider.** If every model move falls back, the WARN lines name the cause of
+each attempt (`unusable answer`, `no answer in time`, `temporary RATE_LIMITED`, `empty content
+(finish_reason=length)`). For the raw exchange, turn on DEBUG for the connector:
+
+```bash
+LOGGING_LEVEL_COM_TICTACTOE_SESSION_ADAPTERS_OUT_MODEL=DEBUG \
+LOGGING_LEVEL_COM_TICTACTOE_SESSION_APP_MODELSTRATEGY=DEBUG ./run.sh
+```
+
+DEBUG logs the prompt, every response status and body (cut at 2048 characters, with any run of the
+key redacted) and the reason each answer was unusable. It is off by default because raw model and
+provider text stays out of normal logs (AC-16). Turn it off again after diagnosing.
+
 A wrong `model.base-url` also yields 404 from whatever answers there, which reads as "The chosen
 language model is not available to this key." Check the URL before suspecting the key.
 

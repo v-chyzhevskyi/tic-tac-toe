@@ -10,9 +10,11 @@ import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -26,10 +28,12 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Calls Together AI's chat completions over {@link RestClient}, one HTTP attempt per call, and
- * classifies every result by status alone (ADR-0004). It never reads the provider's error body,
- * logs no request or response body, and sends the key only in the {@code Authorization} header
- * (ADR-0007). The read timeout is the attempt limit, a backstop for a call that outlives its
- * waiter.
+ * classifies every result by status alone (ADR-0004). The outcome never depends on the provider's
+ * error body, and the key goes only in the {@code Authorization} header (ADR-0007). At INFO and
+ * WARN no request or response body is logged. At DEBUG (off by default, for diagnosing a live
+ * provider) the prompt and each response body are logged, cut at {@value #MAX_LOGGED_CHARS}
+ * characters, with any run of the key redacted. The read timeout is the attempt limit, a backstop
+ * for a call that outlives its waiter.
  */
 public class TogetherLanguageModel implements LanguageModel {
 
@@ -42,6 +46,10 @@ public class TogetherLanguageModel implements LanguageModel {
    * is untrusted output that is never buffered whole (sad §8).
    */
   static final int MAX_BODY_BYTES = 64 * 1024;
+
+  static final int MAX_LOGGED_CHARS = 2048;
+
+  private static final Pattern PLAIN_TOKEN = Pattern.compile("[a-z_]{1,32}");
 
   private final RestClient http;
   private final ApiKey key;
@@ -71,6 +79,14 @@ public class TogetherLanguageModel implements LanguageModel {
             List.of(new Message("system", prompt.system()), new Message("user", prompt.user())),
             ChatDtos.CELL,
             MAX_TOKENS);
+    if (log.isDebugEnabled()) {
+      log.debug(
+          "Model provider request: model={}, max_tokens={}, prompt={}",
+          model.value(),
+          MAX_TOKENS,
+          forLog(prompt.user()));
+    }
+    long started = System.nanoTime();
     try {
       return http.post()
           .uri("/v1/chat/completions")
@@ -82,11 +98,15 @@ public class TogetherLanguageModel implements LanguageModel {
             int status = response.getStatusCode().value();
             if (status == 200) {
               byte[] bytes = response.getBody().readNBytes(MAX_BODY_BYTES + 1);
+              logBody(status, started, bytes);
               if (bytes.length > MAX_BODY_BYTES) {
                 log.warn("Model provider answered 200 with a body over {} bytes", MAX_BODY_BYTES);
                 return new ModelOutcome.Unexpected();
               }
               return readCompletion(bytes);
+            }
+            if (log.isDebugEnabled()) {
+              logBody(status, started, response.getBody().readNBytes(MAX_LOGGED_CHARS));
             }
             return byStatus(status);
           });
@@ -118,7 +138,12 @@ public class TogetherLanguageModel implements LanguageModel {
       return new ModelOutcome.Unexpected();
     }
     JsonNode content = message.get("content");
-    if (content == null || content.isNull()) {
+    if (content == null
+        || content.isNull()
+        || (content.isString() && content.asString().isEmpty())) {
+      log.warn(
+          "Model provider answered 200 with empty content (finish_reason={})",
+          plainToken(root.path("choices").path(0).path("finish_reason")));
       return new ModelOutcome.Answer("");
     }
     if (!content.isString()) {
@@ -126,6 +151,33 @@ public class TogetherLanguageModel implements LanguageModel {
       return new ModelOutcome.Unexpected();
     }
     return new ModelOutcome.Answer(content.asString());
+  }
+
+  private void logBody(int status, long startedNanos, byte[] body) {
+    if (log.isDebugEnabled()) {
+      log.debug(
+          "Model provider answered {} in {} ms: {}",
+          status,
+          (System.nanoTime() - startedNanos) / 1_000_000,
+          key.redactIn(forLog(new String(body, StandardCharsets.UTF_8))));
+    }
+  }
+
+  /** One line, at most {@link #MAX_LOGGED_CHARS} characters. */
+  private static String forLog(String text) {
+    String line = text.replace("\r", "\\r").replace("\n", "\\n");
+    return line.length() <= MAX_LOGGED_CHARS
+        ? line
+        : line.substring(0, MAX_LOGGED_CHARS) + "…(" + line.length() + " chars)";
+  }
+
+  /** A finish reason is logged only when it is a plain token such as {@code length}. */
+  private static String plainToken(JsonNode node) {
+    if (node == null || !node.isString()) {
+      return "none";
+    }
+    String value = node.asString();
+    return PLAIN_TOKEN.matcher(value).matches() ? value : "unreadable";
   }
 
   private static ModelOutcome byStatus(int status) {

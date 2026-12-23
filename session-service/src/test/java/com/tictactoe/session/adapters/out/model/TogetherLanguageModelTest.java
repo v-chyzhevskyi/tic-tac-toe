@@ -8,6 +8,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
@@ -29,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.web.client.RestClient;
@@ -284,6 +287,75 @@ class TogetherLanguageModelTest {
 
     assertThat(KEY.leakIn(output.getAll())).isNull();
     assertThat(output.getAll()).doesNotContain("bad key").doesNotContain("Empty cells");
+  }
+
+  @Test
+  void atDebugTheRequestModelAndPromptAreLoggedButNeverTheKey(CapturedOutput output) {
+    replyWith(200, completion("\"{\\\"cell\\\": 5}\""));
+
+    atDebug(() -> client.ask(MODEL, PROMPT));
+
+    assertThat(output.getAll()).contains("Model provider request").contains("test/model-b");
+    assertThat(output.getAll()).contains("Empty cells");
+    assertThat(KEY.leakIn(output.getAll())).isNull();
+  }
+
+  @Test
+  void atDebugTheResponseStatusAndBodyAreLogged(CapturedOutput output) {
+    replyWith(200, completion("\"{\\\"cell\\\": 5}\""));
+
+    atDebug(() -> client.ask(MODEL, PROMPT));
+
+    assertThat(output.getAll())
+        .contains("Model provider answered 200")
+        .contains("finish_reason")
+        .contains("cell");
+  }
+
+  @Test
+  void atDebugAnErrorBodyIsLoggedWithTheKeyRedactedEvenInPart(CapturedOutput output) {
+    String part = KEY.value().substring(3, 11);
+    replyWith(401, "{\"error\":{\"message\":\"bad key " + KEY.value() + " or " + part + "\"}}");
+
+    atDebug(() -> client.ask(MODEL, PROMPT));
+
+    assertThat(output.getAll()).contains("Model provider answered 401").contains("bad key");
+    assertThat(KEY.leakIn(output.getAll())).isNull();
+  }
+
+  @Test
+  void anEmptyContentIsAWarningThatNamesTheFinishReason(CapturedOutput output) {
+    replyWith(
+        200,
+        "{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"role\":\"assistant\","
+            + "\"content\":null}}]}");
+
+    assertThat(client.ask(MODEL, PROMPT)).isEqualTo(new ModelOutcome.Answer(""));
+    assertThat(output.getAll())
+        .contains("WARN")
+        .contains("empty content")
+        .contains("finish_reason=length");
+  }
+
+  @Test
+  void aFinishReasonThatIsNotAPlainTokenIsNotLogged(CapturedOutput output) {
+    replyWith(
+        200, "{\"choices\":[{\"finish_reason\":\"<script>x\",\"message\":{\"content\":\"\"}}]}");
+
+    client.ask(MODEL, PROMPT);
+
+    assertThat(output.getAll()).contains("empty content").doesNotContain("<script>");
+  }
+
+  private static void atDebug(Runnable action) {
+    Logger logger = (Logger) LoggerFactory.getLogger(TogetherLanguageModel.class);
+    Level before = logger.getLevel();
+    logger.setLevel(Level.DEBUG);
+    try {
+      action.run();
+    } finally {
+      logger.setLevel(before);
+    }
   }
 
   private void assertStatus(int status, ModelOutcome expected) {

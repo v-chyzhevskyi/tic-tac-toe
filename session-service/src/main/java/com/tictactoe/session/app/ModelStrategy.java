@@ -102,7 +102,7 @@ public final class ModelStrategy implements Strategy {
       switch (outcome) {
         case null -> {
           budget.onAttemptTimedOut();
-          logAttempt(seq, attempt, "no answer in time", tookMs);
+          warnAttempt(seq, attempt, "no answer in time", tookMs);
         }
         case ModelOutcome.Answer(String text) -> {
           switch (AnswerReader.read(text, board)) {
@@ -113,7 +113,8 @@ public final class ModelStrategy implements Strategy {
             case AnswerReader.Reading.Unusable(String reason) -> {
               budget.onUnusable();
               lastReason = reason;
-              logAttempt(seq, attempt, "unusable answer", tookMs);
+              warnAttempt(seq, attempt, "unusable answer", tookMs);
+              log.debug("Model attempt {} for move {} was unusable: {}", attempt, seq, reason);
             }
           }
         }
@@ -123,7 +124,7 @@ public final class ModelStrategy implements Strategy {
           } else {
             budget.onTemporary();
           }
-          logAttempt(seq, attempt, "temporary " + cause, tookMs);
+          warnAttempt(seq, attempt, "temporary " + cause, tookMs);
         }
         case ModelOutcome.Permanent(ModelOutcome.Kind kind) -> {
           logAttempt(seq, attempt, "permanent " + kind, tookMs);
@@ -139,7 +140,7 @@ public final class ModelStrategy implements Strategy {
     Cell cell = fallback.pick(board);
     MoveOrigin origin =
         MoveOrigin.fallback(budget.attemptsUsed(), budget.elapsed(), budget.fallbackReason());
-    log.info(
+    log.warn(
         "Move {} fell back after {} attempts: {}",
         seq,
         origin.attempts(),
@@ -200,5 +201,10 @@ public final class ModelStrategy implements Strategy {
 
   private static void logAttempt(int seq, int attempt, String outcome, long tookMs) {
     log.info("Model attempt {} for move {}: {} in {} ms", attempt, seq, outcome, tookMs);
+  }
+
+  /** An attempt that used up budget without a move: worth a warning when every move falls back. */
+  private static void warnAttempt(int seq, int attempt, String outcome, long tookMs) {
+    log.warn("Model attempt {} for move {}: {} in {} ms", attempt, seq, outcome, tookMs);
   }
 }
