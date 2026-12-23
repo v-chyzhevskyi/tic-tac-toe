@@ -9,12 +9,12 @@ import com.tictactoe.session.domain.MoveOrigin;
 import com.tictactoe.session.domain.Player;
 import com.tictactoe.session.domain.ThinkingBudget;
 import com.tictactoe.session.domain.strategy.ProposedMove;
+import com.tictactoe.session.domain.strategy.RandomStrategy;
 import com.tictactoe.session.domain.strategy.Strategy;
 import com.tictactoe.session.domain.strategy.StrategyFailure;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
@@ -51,7 +51,7 @@ public final class ModelStrategy implements Strategy {
   private final LanguageModel languageModel;
   private final Clock clock;
   private final Executor executor;
-  private final Random random;
+  private final RandomStrategy fallback;
   private final Budgets budgets;
 
   public ModelStrategy(
@@ -65,7 +65,7 @@ public final class ModelStrategy implements Strategy {
     this.languageModel = Objects.requireNonNull(languageModel);
     this.clock = Objects.requireNonNull(clock);
     this.executor = Objects.requireNonNull(executor);
-    this.random = Objects.requireNonNull(random);
+    this.fallback = new RandomStrategy(Objects.requireNonNull(random));
     this.budgets = Objects.requireNonNull(budgets);
   }
 
@@ -136,8 +136,7 @@ public final class ModelStrategy implements Strategy {
       }
     }
     requireNotInterrupted();
-    List<Cell> empty = board.emptyCells();
-    Cell cell = empty.get(random.nextInt(empty.size()));
+    Cell cell = fallback.pick(board);
     MoveOrigin origin =
         MoveOrigin.fallback(budget.attemptsUsed(), budget.elapsed(), budget.fallbackReason());
     log.info(

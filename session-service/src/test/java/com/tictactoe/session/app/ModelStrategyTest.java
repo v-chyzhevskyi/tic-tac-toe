@@ -13,6 +13,7 @@ import com.tictactoe.session.domain.MutableClock;
 import com.tictactoe.session.domain.Player;
 import com.tictactoe.session.domain.ThinkingBudget;
 import com.tictactoe.session.domain.strategy.ProposedMove;
+import com.tictactoe.session.domain.strategy.RandomStrategy;
 import com.tictactoe.session.domain.strategy.StrategyFailure;
 import java.time.Clock;
 import java.time.Duration;
@@ -86,6 +87,32 @@ class ModelStrategyTest {
     assertThat(move.origin())
         .isEqualTo(MoveOrigin.fallback(3, Duration.ofMillis(900), FallbackReason.NO_USABLE_ANSWER));
     assertThat(fake.calls).hasSize(3);
+  }
+
+  @Test
+  void theFallbackCellIsTheRandomStrategysPickForTheSameSeed() throws Exception {
+    Board board = CENTRE_TAKEN.with(new Cell(0, 0), Player.O).with(new Cell(2, 2), Player.X);
+    for (int seed = 0; seed < 20; seed++) {
+      FakeLanguageModel unusable = new FakeLanguageModel(clock);
+      unusable.answers("no").answers("no").answers("no");
+      int s = seed;
+      ModelStrategy strategy =
+          new ModelStrategy(
+              MODEL_A,
+              unusable,
+              clock,
+              Runnable::run,
+              new Random(s),
+              askedAt ->
+                  new ThinkingBudget(
+                      clock, askedAt, 3, Duration.ofSeconds(10), Duration.ofSeconds(5)));
+
+      Cell fallback = strategy.choose(board, Player.O).cell();
+
+      assertThat(fallback)
+          .as("seed %d", s)
+          .isEqualTo(new RandomStrategy(new Random(s)).choose(board, Player.O).cell());
+    }
   }
 
   @Test
