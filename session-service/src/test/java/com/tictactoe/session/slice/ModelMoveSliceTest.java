@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
 
 /** Model moves end to end: retries, deadlines, the worst case, refusals and our own faults. */
@@ -162,16 +164,28 @@ class ModelMoveSliceTest extends SliceTestSupport {
       assertThat(PROVIDER_STUB.requests()).hasSize(27);
       assertOnlyConfirmedMovesWereStreamed(followed);
     }
+  }
 
-    /**
-     * Spec §6 Game duration: at the worst-case delay every move spends its whole thinking budget,
-     * and the game still ends within 9 budgets plus 9 paces (slice config: 2 s and 0.5 s) and a
-     * margin for engine time.
-     */
+  /**
+   * Spec §6 Game duration at the worst-case delay, at the shortest budgets the properties allow so
+   * the suite stays within its 3 min: every provider call outlasts its 1 s attempt limit, so each
+   * move spends its whole 1 s thinking budget and falls back.
+   */
+  @Nested
+  @Import(ScriptedFallbackConfig.class)
+  @DirtiesContext
+  class WorstCaseDelay {
+
+    @DynamicPropertySource
+    static void shortestBudgets(DynamicPropertyRegistry registry) {
+      registry.add("model.thinking-time", () -> "1s");
+      registry.add("model.attempt-limit", () -> "1s");
+    }
+
     @Test
     void aGameAtTheWorstCaseDelayEndsWithinNineThinkingBudgetsAndPaces() throws Exception {
       PROVIDER_STUB.delay(Duration.ofMillis(1_500));
-      Duration bound = Duration.ofSeconds(2).plusMillis(500).multipliedBy(9).plusSeconds(3);
+      Duration bound = Duration.ofSeconds(1).plusMillis(500).multipliedBy(9).plusSeconds(3);
       String id = createWith(MODEL_VS_MODEL);
       BlockingQueue<Event> queue = open(id);
       Instant started = Instant.now();
@@ -188,7 +202,7 @@ class ModelMoveSliceTest extends SliceTestSupport {
             JsonNode origin = move.data().get("origin");
             assertThat(origin.get("kind").asString()).isEqualTo("FALLBACK");
             assertThat(origin.get("fallbackReason").asString()).isEqualTo("NO_ANSWER_IN_TIME");
-            assertThat(origin.get("thinkingTimeMs").asLong()).isBetween(1_900L, 2_000L);
+            assertThat(origin.get("thinkingTimeMs").asLong()).isBetween(900L, 1_000L);
           });
       assertOnlyConfirmedMovesWereStreamed(followed);
     }
