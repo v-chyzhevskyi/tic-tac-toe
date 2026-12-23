@@ -35,7 +35,8 @@ import tools.jackson.databind.json.JsonMapper;
     properties = "simulation.session-limit=40")
 class SessionControllerTest {
 
-  static final WireMockServer ENGINE = new WireMockServer(options().dynamicPort());
+  static final WireMockServer ENGINE =
+      new WireMockServer(options().dynamicPort().bindAddress("127.0.0.1"));
 
   static {
     ENGINE.start();

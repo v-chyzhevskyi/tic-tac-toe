@@ -19,6 +19,7 @@ import com.tictactoe.session.app.ModelPrompt;
 import com.tictactoe.session.domain.Board;
 import com.tictactoe.session.domain.LanguageModelName;
 import com.tictactoe.session.domain.Player;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -52,7 +53,7 @@ class TogetherLanguageModelTest {
 
   @BeforeEach
   void start() {
-    provider = new WireMockServer(options().dynamicPort());
+    provider = new WireMockServer(options().dynamicPort().bindAddress("127.0.0.1"));
     provider.start();
     client = client(URI.create(provider.baseUrl()));
   }
@@ -157,7 +158,7 @@ class TogetherLanguageModelTest {
   @Test
   void noListenerIsTemporary() throws Exception {
     int closed;
-    try (ServerSocket socket = new ServerSocket(0)) {
+    try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
       closed = socket.getLocalPort();
     }
 

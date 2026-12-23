@@ -38,7 +38,8 @@ import org.springframework.test.context.DynamicPropertySource;
     properties = {"simulation.stream-timeout=500ms", "simulation.heartbeat=1m"})
 class SessionStreamTimeoutTest {
 
-  static final WireMockServer ENGINE = new WireMockServer(options().dynamicPort());
+  static final WireMockServer ENGINE =
+      new WireMockServer(options().dynamicPort().bindAddress("127.0.0.1"));
 
   static {
     ENGINE.start();

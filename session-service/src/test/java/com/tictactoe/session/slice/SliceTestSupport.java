@@ -41,7 +41,8 @@ import tools.jackson.databind.json.JsonMapper;
 abstract class SliceTestSupport {
 
   static final StubEngine STUB = new StubEngine();
-  static final WireMockServer ENGINE = new WireMockServer(options().dynamicPort().extensions(STUB));
+  static final WireMockServer ENGINE =
+      new WireMockServer(options().dynamicPort().bindAddress("127.0.0.1").extensions(STUB));
 
   static final SentinelKey KEY = SentinelKey.generate();
   static final StubProvider PROVIDER_STUB = new StubProvider();
@@ -51,6 +52,7 @@ abstract class SliceTestSupport {
       new WireMockServer(
           options()
               .dynamicPort()
+              .bindAddress("127.0.0.1")
               .containerThreads(64)
               .asynchronousResponseEnabled(true)
               .asynchronousResponseThreads(32)

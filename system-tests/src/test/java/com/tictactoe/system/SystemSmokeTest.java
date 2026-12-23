@@ -1,7 +1,11 @@
 package com.tictactoe.system;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.net.BindException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Map;
@@ -47,5 +51,17 @@ class SystemSmokeTest {
 
     assertThat(page.statusCode()).isEqualTo(200);
     assertThat(page.body()).contains("Start Simulation");
+  }
+
+  /**
+   * On macOS a server listening on every interface can be given a random port that another process
+   * already holds on 127.0.0.1, and that process then answers the test's requests. Only a server
+   * bound to 127.0.0.1 itself keeps the port to itself.
+   */
+  @Test
+  void theTestServerOwnsItsLoopbackPort() {
+    assertThatThrownBy(
+            () -> new ServerSocket(session.port(), 1, InetAddress.getLoopbackAddress()).close())
+        .isInstanceOf(BindException.class);
   }
 }
