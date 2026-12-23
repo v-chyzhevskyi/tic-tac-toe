@@ -216,31 +216,107 @@ C4Container
 
 ## 6. Runtime view
 
-<!-- 🎯 Why: the RUNTIME FLOW of 1–2 critical scenarios — who talks to whom, when, in what order.
-     Without §6, §5 is just boxes with no life.
-     📋 Write: a Mermaid sequenceDiagram. Participants are names from §5 (don't invent new ones).
-     Messages are semantic («saves a draft»), NO HTTP verbs / paths / status codes — endpoint-level
-     sequences arrive at the `api` stage.
-     📌 e.g. «author → web: composes draft → web → content API: save». Seed the primary flow(s) here;
-     the `sequences` stage then covers every §5 AC (no cap). Never N/A for M+; XS/S keeps ≥1 happy-path flow. -->
+design seeds the three flows that carry the §4 strategy. The `sequences` stage then covers every §5 AC with a flow or a branch. Participants are the §5 containers. Messages are semantic: endpoints, status codes and payload shapes arrive at the `api` stage. Auto-play-game's flows (engine failures, reconnect, the engine's move checks) still hold unchanged and are not redrawn.
 
-**Critical flow 1: <flow name>**
+**Critical flow 1: Start a session with a model player (AC-01, AC-03, AC-13, AC-14, AC-19; ADR-0002, ADR-0006)**
 
 ```mermaid
 sequenceDiagram
-    actor Actor
-    participant Web
-    participant Service
-    participant Store
-    Actor->>Web: <action>
-    Web->>Service: <call>
-    Service->>Store: <write>
-    Store-->>Service: ok
-    Service-->>Web: result
-    Web-->>Actor: confirmation
+    actor Viewer as demo viewer
+    participant Page as Game page
+    participant Session as session-service
+    Viewer->>Page: opens the game page
+    Page->>Session: which strategies and language models are offered
+    alt no model provider key is configured (AC-13)
+        Session-->>Page: random and rule-based, model unavailable, reason no key is configured
+        Page-->>Viewer: model shown as unavailable with its reason, no language model list
+    else a key is configured (AC-19)
+        Session-->>Page: random, rule-based and model, the offered language models in order, the default
+        Page-->>Viewer: a language model picker per model player, default pre-selected
+    end
+    Viewer->>Page: model with the default language model for X, random for O, presses Start
+    Page->>Session: create a session with these strategies and language models
+    alt a language model is not offered, missing, or named for a non-model player (AC-03)
+        Session-->>Page: refused, the offered language models listed, no session created
+    else the model strategy is requested but no key is configured (AC-13)
+        Session-->>Page: refused, no model provider key is configured, no session created
+    else the running-session or model-session limit is reached (AC-14)
+        Note over Session: both slots are reserved in one atomic step, or neither
+        Session-->>Page: refused, too many games with a language model are running
+    else accepted
+        Session-->>Page: session created, naming the language model chosen for X
+        Page->>Session: start its simulation
+        Session-->>Page: started, no wait for any provider call
+        Page-->>Viewer: SCR-02, X shown as thinking at once (derived on the page)
+    end
 ```
 
-**Critical flow 2: <e.g. async event propagation>** — <if applicable, otherwise N/A>.
+**Critical flow 2: One model move within its thinking budget (AC-04, AC-05, AC-06, AC-07, AC-08, AC-17; ADR-0003, ADR-0004, ADR-0005)**
+
+```mermaid
+sequenceDiagram
+    actor Viewer as demo viewer
+    participant Page as Game page
+    participant Session as session-service
+    participant Provider as model provider
+    participant Engine as engine-service
+    Note over Session: the previous move was just confirmed, or the game was just created for move 1
+    Note over Session: the model strategy asks at once, the thinking budget starts (3 attempts, 10 s)
+    loop while attempts and time are left
+        Session->>Provider: the board, the mark, the strict cell schema, and the last unusable reason if any
+        alt an answer that names exactly one empty cell (AC-05, AC-06)
+            Provider-->>Session: answer
+            Note over Session: proposed move with origin model, attempts used, thinking time
+        else an answer that is unusable, e.g. occupied, off the board, extra text (AC-05, AC-06)
+            Provider-->>Session: answer
+            Note over Session: one attempt used, the reason goes into the next prompt, no error shown
+        else a temporary failure: no answer within the attempt limit, rate-limited, overloaded, internal (AC-08)
+            Provider--xSession: failure, or the wait is cut and the call cancelled
+            Note over Session: one attempt used, asked again at once
+        end
+    end
+    opt the attempts or the time ran out (AC-07)
+        Note over Session: fallback move, a random empty cell, with one plain reason, later answers ignored
+    end
+    Note over Session: pause for the pace minus the thinking time, never below zero (AC-17)
+    Session->>Engine: submit the proposed move with its move number
+    Engine-->>Session: confirmation
+    Session->>Session: record the confirmed move with its origin under the session lock
+    Session-->>Page: move event with the origin, attempts and thinking time (AC-04)
+    Page-->>Viewer: row with its origin, the next model player shown as thinking
+```
+
+**Critical flow 3: The provider refuses or fails, or the engine refuses the model's move (AC-09, AC-10, AC-10b, AC-11; ADR-0002, ADR-0004)**
+
+```mermaid
+sequenceDiagram
+    participant Page as Game page
+    participant Session as session-service
+    participant Provider as model provider
+    participant Engine as engine-service
+    Session->>Provider: ask for one cell
+    alt the key is refused, the credit is exhausted, or the model is not available to this key (AC-09)
+        Provider-->>Session: permanent refusal
+        Session->>Session: end the session as errored at once, no fallback move, no engine call
+        Session-->>Page: errored event naming which of the three it was, in the system's own words
+    else any other provider failure, or a fault in the model strategy itself (AC-10b)
+        Provider-->>Session: unlisted failure, or the strategy code fails
+        Session->>Session: end the session as errored at once, no fallback move
+        Session-->>Page: errored event, the model provider failed unexpectedly, or the model strategy failed
+    else a usable answer or a fallback move is proposed
+        Provider-->>Session: answer
+        Session->>Engine: submit the proposed move
+        alt the engine refuses it, or stays unreachable beyond the retry budget (AC-11)
+            Engine-->>Session: refusal or no answer
+            Session->>Session: end the session as errored exactly as for any other strategy
+            Session-->>Page: errored event naming the engine, the model is not asked again
+        else confirmed
+            Engine-->>Session: confirmation
+            Session-->>Page: move event with its origin
+        end
+    end
+    Note over Page: the board stays at the last confirmed move, and no reason quotes the provider (AC-10, AC-16)
+```
 
 ## 7. Deployment view
 
