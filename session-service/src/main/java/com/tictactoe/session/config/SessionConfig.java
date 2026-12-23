@@ -24,9 +24,8 @@ import com.tictactoe.session.domain.strategy.RuleBasedStrategy;
 import com.tictactoe.session.domain.strategy.Strategy;
 import com.tictactoe.session.domain.strategy.StrategyCatalog;
 import java.time.Clock;
-import java.util.ArrayList;
+import java.time.Duration;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
@@ -149,10 +148,10 @@ public class SessionConfig {
       ExecutorService simulationExecutor,
       @Qualifier("modelExecutor") ObjectProvider<ExecutorService> modelExecutor,
       SessionFeed feed) {
-    List<ExecutorService> executors = new ArrayList<>();
-    executors.add(simulationExecutor);
-    modelExecutor.ifAvailable(executors::add);
-    return new StopSimulationsFirst(executors, feed);
+    Map<String, ExecutorService> executors = new LinkedHashMap<>();
+    executors.put("simulation", simulationExecutor);
+    modelExecutor.ifAvailable(executor -> executors.put("model call", executor));
+    return new StopSimulationsFirst(executors, feed, Duration.ofSeconds(1));
   }
 
   @Bean
