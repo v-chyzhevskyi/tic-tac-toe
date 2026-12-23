@@ -15,27 +15,26 @@ target_surfaces: []  # filled in §4 — subset of: backend-service | web-fronte
 
 ## 1. Introduction and goals
 
-<!-- 🎯 Why: durable memory of «what + the three dominant qualities + who cares». A year from
-     now nobody recalls which three qualities were critical for this system.
-     📋 Write: 1 ¶ intent + 3 lines of top-3 quality goals + a stakeholders table.
-     ¶4 is the override slot — critic `Override` resolutions emit «Decision override: <headline>
-     — rationale: <reason>» bullets here so downstream skills see the deliberate choice. -->
+**Intent.** A third **strategy**, "model", joins random and rule-based in `session-service`. Before each move of a player using it, a **language model** hosted by the **model provider** (Together AI, per the [idea brief](../../idea-brief.md)) is asked for one cell, within a per-move **thinking budget** (≤ 3 attempts, ≤ 10 s). When no usable answer arrives within the budget, the strategy makes its own disclosed **fallback move**. Every **confirmed move** records its **move origin**, and the game page shows it, plus a "thinking" state, live and after a reload. A permanent provider refusal ends the session as errored and names the reason. Without the operator's key the model strategy is unavailable and everything else plays as before. The engine is unchanged and stays the only authority. The work is for the hiring reviewer, who judges how a slow, paid, unreliable dependency is contained in plain sight, and for the demo viewer (spec §1–§2).
 
-**Intent.** <One paragraph from spec §2 Goals — what we're building and for whom.>
+**Top quality goals (1-liners, in priority order; full scenarios in §10):**
 
-**Top-3 quality goals (1-liners; full scenarios in §10):**
+1. **Bounded, honest containment of the provider.** Every model move ends within ≤ 3 attempts and ≤ 10 s as a model move or a fallback move. 100% of the provider's failure classes are classified: temporary → retry or fallback, permanent or unknown → errored with a named reason. ≤ 27 provider calls per game, ≤ 5 model sessions at once.
+2. **The key and the provider's text stay private.** 0 occurrences of the key (not even 4 consecutive characters) in logs, events, session details or the page. Only offered language models ever reach the provider.
+3. **Transparent moves.** Every confirmed move shows its origin, attempts and thinking time, live and after a reload. "Thinking" shows ≤ 500 ms after the move is asked.
+4. **Reviewable without a key.** 0 test calls to the real provider, full suite ≤ 3 min, and non-model sessions unchanged (≤ 15 s per game).
 
-1. <e.g. "Availability under partial failure of a downstream module">
-2. <e.g. "Read performance for the dashboard under data-scale growth">
-3. <e.g. "Recoverability with <30 min RTO">
+When goals conflict, the lower number wins. For example, the page says "the model provider refused the key" and never shows the provider's own, more detailed error text (goal 2 over goal 3). The auto-play-game goals still hold for everything this feature does not change, above all its goal 1: the engine is the one owner of game state (AC-11).
 
 **Stakeholders.**
 
 | Role | Interest | Sign-off owner? |
 |---|---|---|
-| <author role from glossary> | <feature usage> | No |
-| <consumer role from glossary> | <read usage> | No |
-| Tech Lead | SAD approval | Yes |
+| demo viewer | Chooses a model player and its language model, presses Start, watches move origins and the thinking state (US-01..US-06) | No |
+| hiring reviewer | Judges the containment from the page, the code and the tests. Runs everything without a key (US-05..US-09) | No |
+| operator | Sets the model provider key, the offered language models with one default, and optionally lower limits (US-10) | No |
+| Security Lead | Reviews the key, provider-text and spend controls (spec §6.1) at `sdd:review` | Yes (security) |
+| candidate (take-home author), acting as Architect / Tech Lead | Owns the design. Approves the SAD and its ADRs | Yes |
 
 <!-- Decision overrides (¶4) — populated by the critic resolution loop, empty otherwise. -->
 
