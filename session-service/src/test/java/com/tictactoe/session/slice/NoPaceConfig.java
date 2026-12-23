@@ -7,10 +7,16 @@ import org.springframework.context.annotation.Primary;
 
 /**
  * A {@link Pacer} that does not wait, for slices that assert only what a game ends with (its moves,
- * origins, terminal event and provider journal), never how long it took. The real pace stays in the
- * slices that measure it ({@code ModelPaceSliceTest}, {@code ModelMoveSliceTest}), so a model game
- * in these slices takes milliseconds instead of nine 500 ms paces, keeping the whole suite within
- * spec §6 "full suite ≤ 3 min".
+ * origins, terminal event and provider journal), never how long it took: {@code
+ * ProviderFailureSliceTest} and {@code KeyConfidentialitySliceTest}. The real pace stays in the
+ * slices that measure it ({@code ModelPaceSliceTest}, {@code ModelMoveSliceTest}, {@code
+ * ModelShutdownSliceTest}), so a game in these slices skips nine 500 ms paces, keeping the whole
+ * suite within spec §6 "full suite ≤ 3 min".
+ *
+ * <p>The same port also waits out the engine retry backoff ({@code SimulationRunner.withRetry}), so
+ * this pacer removes the backoff too. Never import it in a slice whose engine fails: the retries
+ * would run in a tight loop for the whole retry budget ({@code EngineFailureSliceTest} keeps the
+ * real pacer for that reason).
  */
 @TestConfiguration(proxyBeanMethods = false)
 class NoPaceConfig {

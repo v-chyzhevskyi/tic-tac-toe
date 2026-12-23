@@ -32,10 +32,11 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Session slice fixture: the real session service (EngineClient, RetryBudget, SimulationRunner,
- * SSE) against a WireMock engine and a loopback stub provider, at a 0.5 s pace, with an SSE reader.
- * Every context gets the model settings explicitly (ADR-0007): a generated sentinel key and the
- * stub's loopback URL, so a key in the environment never changes a result. A no-key test overrides
- * {@code model.api-key} with an empty value in its own {@code @DynamicPropertySource}.
+ * SSE) against a WireMock engine and a loopback stub provider, at a 0.5 s pace (a slice that never
+ * depends on the pace, and whose engine never fails, imports {@link NoPaceConfig} instead), with an
+ * SSE reader. Every context gets the model settings explicitly (ADR-0007): a generated sentinel key
+ * and the stub's loopback URL, so a key in the environment never changes a result. A no-key test
+ * overrides {@code model.api-key} with an empty value in its own {@code @DynamicPropertySource}.
  */
 abstract class SliceTestSupport {
 
