@@ -3,16 +3,21 @@ package com.tictactoe.session.config;
 import com.tictactoe.session.adapters.in.web.StreamSettings;
 import com.tictactoe.session.adapters.out.engine.EngineClient;
 import com.tictactoe.session.adapters.out.memory.InMemorySessionRepository;
+import com.tictactoe.session.adapters.out.model.TogetherLanguageModel;
 import com.tictactoe.session.app.CreateSession;
 import com.tictactoe.session.app.EnginePort;
 import com.tictactoe.session.app.ExpireSessions;
 import com.tictactoe.session.app.GetSession;
+import com.tictactoe.session.app.LanguageModel;
+import com.tictactoe.session.app.ModelStrategy;
 import com.tictactoe.session.app.Pacer;
 import com.tictactoe.session.app.SessionFeed;
 import com.tictactoe.session.app.SessionRepository;
 import com.tictactoe.session.app.SimulationRunner;
 import com.tictactoe.session.app.StartSimulation;
+import com.tictactoe.session.domain.LanguageModelName;
 import com.tictactoe.session.domain.RetryBudget;
+import com.tictactoe.session.domain.ThinkingBudget;
 import com.tictactoe.session.domain.strategy.ModelAvailability;
 import com.tictactoe.session.domain.strategy.RandomStrategy;
 import com.tictactoe.session.domain.strategy.RuleBasedStrategy;
@@ -25,8 +30,11 @@ import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.web.client.RestClient;
 
@@ -52,6 +60,7 @@ public class SessionConfig {
 
   /** One virtual thread per simulation (ADR-0004). Interrupted on shutdown, so it never hangs. */
   @Bean(destroyMethod = "shutdownNow")
+  @Primary
   ExecutorService simulationExecutor() {
     return Executors.newVirtualThreadPerTaskExecutor();
   }
@@ -68,13 +77,68 @@ public class SessionConfig {
         simulation.readTimeout());
   }
 
-  /** Random and rule-based; the model strategy is unavailable until a key is wired (T12). */
+  /**
+   * The provider client, built only when a key is configured. Start-up and health never call it.
+   * Its read timeout is the attempt limit, a backstop for a call that outlives its waiter.
+   */
   @Bean
-  StrategyCatalog strategyCatalog(Random random) {
+  @Conditional(ProviderKeyConfigured.class)
+  LanguageModel languageModel(ObjectProvider<RestClient.Builder> builder, ModelProperties model) {
+    return new TogetherLanguageModel(
+        builder.getIfAvailable(RestClient::builder),
+        model.baseUrl(),
+        model.apiKey(),
+        model.connectTimeout(),
+        model.attemptLimit());
+  }
+
+  /** One virtual helper thread per provider call, so a call can be cut at its deadline. */
+  @Bean(destroyMethod = "shutdownNow")
+  @Conditional(ProviderKeyConfigured.class)
+  ExecutorService modelExecutor() {
+    return Executors.newVirtualThreadPerTaskExecutor();
+  }
+
+  /**
+   * Random and rule-based and, only with a key, one model strategy per offered language model, each
+   * asking only its own model within a thinking budget from {@link ModelProperties}.
+   */
+  @Bean
+  StrategyCatalog strategyCatalog(
+      Random random,
+      Clock clock,
+      ModelProperties model,
+      ObjectProvider<LanguageModel> languageModel,
+      @Qualifier("modelExecutor") ObjectProvider<ExecutorService> modelExecutor) {
     Map<String, Strategy> base = new LinkedHashMap<>();
     base.put("random", new RandomStrategy(random));
     base.put("rule-based", new RuleBasedStrategy());
-    return new StrategyCatalog(base, ModelAvailability.noKey());
+    LanguageModel provider = languageModel.getIfAvailable();
+    if (!model.apiKey().isPresent() || provider == null) {
+      return new StrategyCatalog(base, ModelAvailability.noKey());
+    }
+    ExecutorService helpers = modelExecutor.getObject();
+    Map<LanguageModelName, Strategy> strategies = new LinkedHashMap<>();
+    for (String name : model.offered()) {
+      LanguageModelName languageModelName = new LanguageModelName(name);
+      strategies.put(
+          languageModelName,
+          new ModelStrategy(
+              languageModelName,
+              provider,
+              clock,
+              helpers,
+              random,
+              askedAt ->
+                  new ThinkingBudget(
+                      clock,
+                      askedAt,
+                      model.attempts(),
+                      model.thinkingTime(),
+                      model.attemptLimit())));
+    }
+    return new StrategyCatalog(
+        base, ModelAvailability.offering(strategies, new LanguageModelName(model.defaultModel())));
   }
 
   @Bean

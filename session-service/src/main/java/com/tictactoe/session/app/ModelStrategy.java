@@ -67,6 +67,11 @@ public final class ModelStrategy implements Strategy {
     this.budgets = Objects.requireNonNull(budgets);
   }
 
+  /** The one language model this strategy asks. */
+  public LanguageModelName languageModel() {
+    return model;
+  }
+
   @Override
   public ProposedMove choose(Board board, Player me) throws InterruptedException {
     try {
