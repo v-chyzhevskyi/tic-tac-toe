@@ -33,7 +33,10 @@ carry it:
   - 401, 402, 403 and 404 are permanent and end the session as errored;
   - any other status ends the session as an unexpected provider failure.
 - [ADR-0005](../adr/0005-ask-for-the-cell-as-a-json-object-and-read-it-strictly.md): the cell is asked
-  for as `{"cell": n}` and read strictly. A cell is never guessed out of free text.
+  for as `{"cell": n}` and read strictly. A cell is never guessed out of free text. The model's own
+  thinking is turned off (`"reasoning": {"enabled": false}`). Without that, a hybrid thinking model
+  such as Qwen3.5 spends its whole answer on reasoning and every move falls back (found against the
+  live provider).
 - [ADR-0006](../adr/0006-carry-the-move-origin-on-every-confirmed-move-and-derive-the-thinking-state-on-the-page.md):
   every confirmed move carries its origin, in session details and in SSE events. The page works out
   the "thinking" state itself.
@@ -75,6 +78,8 @@ curl -s localhost:8080/api/v1/sessions/$id | jq '.moves[].origin'
   - `model.attempts` (1–3), `model.thinking-time` (1–10 s), `model.attempt-limit` (1–10 s, not above
     the thinking time) and `model.session-limit` (1–5) can only be lowered. Start-up refuses any value
     outside its range.
+  - Diagnostics: `LOGGING_LEVEL_COM_TICTACTOE_SESSION_ADAPTERS_OUT_MODEL=DEBUG` logs the provider
+    exchange, with the key redacted. Keep it off in normal running (AC-16).
   - Egress: the session service now calls `https://api.together.ai`, and only when a key is set and a
     model player moves.
   - Spend: at most 27 provider calls per game and at most 5 model games at once. Set a spend cap with

@@ -10,7 +10,7 @@ nothing changes. The engine is untouched and still the only judge. See the
 [changelog](docs/features/llm-players/_ship/changelog.md).
 
 **Stacked on `feature/auto-play-game`**: this branch contains its 59 commits. Merge that one first, or
-review only the 70 commits from `cf45f92` onwards.
+review only the 74 commits from `cf45f92` onwards.
 
 ## Acceptance criteria
 
@@ -72,10 +72,13 @@ review only the 70 commits from `cf45f92` onwards.
 | T21–T30 | d127889 … 5182969 | review round 1 follow-ups (engine-after-model, origin on every move, shutdown, logs, 64 KiB body cap) |
 | T31–T36 | 6f1d222 … 78fabe4 | review round 2 follow-ups (body-cap boundary, cut-call outcome, prompt hygiene, SCR-02 refusals) |
 | T37–T40 | 7fd2aed … eec5247 | review rounds 3–4 follow-ups (no-pace outcome slices keep the suite ≤ 3 min; docs) |
+| ship | cdbe749 | WARN on attempts that use up budget; provider exchange at DEBUG, key redacted (opt-in) |
+| ship | 461f094 | turn the model's thinking off (`reasoning.enabled=false`), so it answers with the cell |
 
 ## Verification
 
-- Gate (`./gradlew spotlessCheck compileTestJava test --rerun-tasks`, fresh on `fbf0307`): **582 tests,
+- Gate (`./gradlew spotlessCheck compileTestJava test --rerun-tasks`, fresh on `fbf0307`, re-run green
+  on `461f094`): **582 tests,
   0 failures**, 2 min 50 s wall. 159.6 s of test time, under the spec §6 limit of 3 min:
   - session-service: 132.4 s
   - system-tests: 24.8 s
@@ -112,9 +115,18 @@ review only the 70 commits from `cf45f92` onwards.
     run of the sentinel key. The only hits were two from the plain word "sentinel" in my own test key
     ("Authenticator", "is sent only"). Its random part and its prefix appear nowhere. The stub's 401
     body text never appeared.
-- **Not run here:** the real Together AI provider (no key in this environment). The spec §7 KPI
-  "≥ 80 % model moves in 10 owner-run games" is the owner's pre-submission run. `docker compose up`
-  runs in CI only.
+- **Against the live Together AI provider (owner's run):**
+  - The first run showed every model move falling back. DEBUG showed why: `Qwen/Qwen3.5-9B` thinks by
+    default, wrote "Thinking Process: …" into `content` and hit `finish_reason: length` at 64 tokens,
+    so no answer named a cell.
+  - Fixed in `461f094`: every request now sends `"reasoning": {"enabled": false}` (ADR-0005
+    amendment). Live after the fix: `{"cell": 9}`, `finish_reason: stop`, 7 tokens, 180 ms, and moves
+    with origin `MODEL`.
+  - Diagnosing this added opt-in DEBUG logging of the provider exchange, with the key redacted
+    (`cdbe749`). Logs at the default level are unchanged (AC-16).
+- **Not run here:** the spec §7 KPI "≥ 80 % model moves in 10 owner-run games" (the owner's
+  pre-submission run), and `zai-org/GLM-5.3-Flash` against the live provider with the new field.
+  `docker compose up` runs in CI only.
 
 ## Operational notes
 
