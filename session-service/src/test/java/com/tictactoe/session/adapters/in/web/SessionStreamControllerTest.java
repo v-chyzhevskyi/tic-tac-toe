@@ -192,7 +192,7 @@ class SessionStreamControllerTest {
             SessionFixtures.RANDOM,
             null,
             Instant.now());
-    sessions.create(created, Integer.MAX_VALUE);
+    sessions.create(created, Integer.MAX_VALUE, 5);
     sessions.update(created.id(), s -> s.start(Instant.now()).attachGame(UUID.randomUUID()));
     return created.id();
   }

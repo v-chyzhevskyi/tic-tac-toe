@@ -13,7 +13,7 @@
 | T06 | [Implement ModelStrategy behind a LanguageModel port: attempt on a helper thread, retry with the reason, fallback, or StrategyFailure](T06-model-strategy.md) | app | candidate (take-home author) | M | T02, T03, T04 | todo |
 | T07 | [Implement TogetherLanguageModel: strict-schema chat request, explicit timeouts, and status classification per ADR-0004](T07-together-language-model-adapter.md) | infra | candidate (take-home author) | M | T05, T06 | todo |
 | T08 | [Inject strategies into StrategyCatalog with model availability, and validate language models and the no-key rule in CreateSession](T08-catalog-and-create-validation.md) | app | candidate (take-home author) | M | T01, T02, T05 | todo |
-| T09 | [Reserve and release the model-session slot atomically with the running-session slot](T09-model-session-slot.md) | infra | candidate (take-home author) | S | T01, T05 | todo |
+| T09 | [Reserve and release the model-session slot atomically with the running-session slot](T09-model-session-slot.md) | infra | candidate (take-home author) | S | T01, T05 | done |
 | T10 | [Put the move origin, each player's language model and startedAt/endedAt on the move event and session details](T10-origin-and-models-on-the-wire.md) | ports | candidate (take-home author) | S | T01 | todo |
 | T11 | [Accept language models on create, return model availability from /strategies, and map the four new 422 Problems](T11-create-catalog-and-problems-api.md) | ports | candidate (take-home author) | M | T08, T09 | todo |
 | T12 | [Wire the provider client and one ModelStrategy per offered model into the catalog, only when a key is set; pass the key to compose](T12-wire-model-strategies.md) | wiring | candidate (take-home author) | S | T06, T07, T08, T09 | todo |

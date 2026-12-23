@@ -66,7 +66,7 @@ class SimulationRunnerTest {
                   Duration.ofSeconds(1),
                   Duration.ofMillis(1500)));
   final CreateSession createSession =
-      new CreateSession(new StrategyCatalog(new Random(1)), repository, clock, 100);
+      new CreateSession(new StrategyCatalog(new Random(1)), repository, clock, 100, 5);
   final StartSimulation startSimulation = new StartSimulation(repository, runner, clock);
 
   SessionFeedTest.Recorder follow(UUID sessionId) {

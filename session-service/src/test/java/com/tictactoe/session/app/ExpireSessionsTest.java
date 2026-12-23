@@ -33,7 +33,8 @@ class ExpireSessionsTest {
             SessionFixtures.RANDOM,
             null,
             clock.instant()),
-        100);
+        100,
+        5);
   }
 
   @Test

@@ -117,8 +117,10 @@ public class SessionConfig {
       StrategyCatalog catalog,
       SessionRepository sessions,
       Clock clock,
-      SimulationProperties simulation) {
-    return new CreateSession(catalog, sessions, clock, simulation.sessionLimit());
+      SimulationProperties simulation,
+      ModelProperties model) {
+    return new CreateSession(
+        catalog, sessions, clock, simulation.sessionLimit(), model.sessionLimit());
   }
 
   @Bean

@@ -21,7 +21,7 @@ class CreateSessionTest {
   private final MutableClock clock = MutableClock.at("2026-01-01T00:00:00Z");
   private final InMemorySessionRepository repository = new InMemorySessionRepository();
   private final CreateSession createSession =
-      new CreateSession(new StrategyCatalog(new Random(1)), repository, clock, 2);
+      new CreateSession(new StrategyCatalog(new Random(1)), repository, clock, 2, 5);
   private final GetSession getSession = new GetSession(repository);
 
   @Test

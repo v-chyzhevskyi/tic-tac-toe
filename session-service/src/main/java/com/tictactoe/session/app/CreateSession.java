@@ -8,27 +8,36 @@ import java.util.UUID;
 
 /**
  * Creates a session in state CREATED. Strategies are checked first, then a slot under the
- * running-session limit is reserved atomically, so a refused create leaves nothing behind.
+ * running-session limit (and, with a model player, under the model-session limit) is reserved
+ * atomically, so a refused create leaves nothing behind.
  */
 public class CreateSession {
 
   private final StrategyCatalog catalog;
   private final SessionRepository sessions;
   private final Clock clock;
-  private final int limit;
+  private final int runningLimit;
+  private final int modelLimit;
 
   public CreateSession(
-      StrategyCatalog catalog, SessionRepository sessions, Clock clock, int limit) {
+      StrategyCatalog catalog,
+      SessionRepository sessions,
+      Clock clock,
+      int runningLimit,
+      int modelLimit) {
     this.catalog = catalog;
     this.sessions = sessions;
     this.clock = clock;
-    this.limit = limit;
+    this.runningLimit = runningLimit;
+    this.modelLimit = modelLimit;
   }
 
   public Session execute(String strategyX, String strategyO) {
     StrategyName x = catalog.validate(strategyX);
     StrategyName o = catalog.validate(strategyO);
     return sessions.create(
-        Session.create(UUID.randomUUID(), x, null, o, null, clock.instant()), limit);
+        Session.create(UUID.randomUUID(), x, null, o, null, clock.instant()),
+        runningLimit,
+        modelLimit);
   }
 }

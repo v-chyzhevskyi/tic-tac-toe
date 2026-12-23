@@ -28,7 +28,7 @@ class StartSimulationTest {
   private final InMemorySessionRepository repository = new InMemorySessionRepository();
   private final List<UUID> launched = new CopyOnWriteArrayList<>();
   private final CreateSession createSession =
-      new CreateSession(new StrategyCatalog(new Random(1)), repository, clock, 100);
+      new CreateSession(new StrategyCatalog(new Random(1)), repository, clock, 100, 5);
   private final StartSimulation startSimulation =
       new StartSimulation(repository, launched::add, clock);
 

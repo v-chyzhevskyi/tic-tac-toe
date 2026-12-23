@@ -70,7 +70,8 @@ class SessionStreamTimeoutTest {
                 SessionFixtures.RANDOM,
                 null,
                 Instant.now()),
-            100);
+            100,
+            5);
     HttpResponse<InputStream> response =
         HttpClient.newHttpClient()
             .send(
