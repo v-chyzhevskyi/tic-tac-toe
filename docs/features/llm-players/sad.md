@@ -378,17 +378,19 @@ Default = the repo's conventions ([`CLAUDE.md`](../../../CLAUDE.md)) and the aut
 
 ## 9. Architecture decisions
 
-<!-- 🎯 Why: the REVERSE INDEX onto the adr/ folder. `ls adr/` gives the files; §9 gives the
-     semantics — why they exist, which SAD section they attach to, what status.
-     📋 Write: a 4-column table, one row per ADR. Mixed status is fine.
-     📌 e.g. «0001 | Store content as a table of typed blocks | Accepted | §4». -->
-
 | # | Title | Status | Section |
 |---|---|---|---|
-| <NNNN> | <imperative — e.g. "Use a sliding-window counter for rate limiting"> | Accepted | §<N> |
-| <NNNN> | <imperative — e.g. "Co-locate the worker in the API process"> | Accepted | §<N> |
+| [0001](adr/0001-extend-the-session-service-and-the-game-page-and-leave-the-engine-unchanged.md) | Extend the session service and the game page, and leave the engine unchanged | Accepted | §4 |
+| [0002](adr/0002-widen-the-strategy-port-to-return-a-proposed-move-with-its-origin.md) | Widen the Strategy port to return a proposed move with its origin | Accepted | §4 |
+| [0003](adr/0003-bound-each-model-move-by-one-deadline-and-cut-the-call-in-flight-at-it.md) | Bound each model move by one deadline and cut the call in flight at it | Accepted | §4 |
+| [0004](adr/0004-classify-provider-failures-by-http-status-and-treat-anything-unlisted-as-unexpected.md) | Classify provider failures by HTTP status, and treat anything unlisted as unexpected | Accepted | §4 |
+| [0005](adr/0005-ask-for-the-cell-as-a-json-object-and-read-it-strictly.md) | Ask for the cell as a JSON object and read it strictly | Accepted | §4 |
+| [0006](adr/0006-carry-the-move-origin-on-every-confirmed-move-and-derive-the-thinking-state-on-the-page.md) | Carry the move origin on every confirmed move and derive the thinking state on the page | Accepted | §4 |
+| [0007](adr/0007-hold-the-key-in-a-redacting-value-type-and-keep-every-test-off-the-real-provider.md) | Hold the key in a redacting value type and keep every test off the real provider | Accepted | §8 |
 
-ADR files live under `docs/features/<slug>/adr/NNNN-<title>.md`.
+ADR files live under `docs/features/llm-players/adr/NNNN-<title>.md`.
+- **Inherited, not re-decided:** the project-wide decisions in [`docs/adr/`](../../adr/) (0001 Java 21 + Spring Boot + Gradle, 0002 two independent services with a light hexagonal layout, 0003 in-memory state) and the auto-play-game ADRs this feature builds on: [0002](../auto-play-game/adr/0002-render-the-game-page-client-side-from-sse-events.md) client-rendered page, [0003](../auto-play-game/adr/0003-replay-the-original-confirmation-for-an-identical-move-retry.md) idempotent sequenced moves, [0004](../auto-play-game/adr/0004-run-each-simulation-on-its-own-virtual-thread.md) one virtual thread per session, [0005](../auto-play-game/adr/0005-retry-engine-calls-within-a-5s-per-move-deadline.md) engine retry budget, [0006](../auto-play-game/adr/0006-replay-confirmed-moves-on-every-sse-subscription.md) replay on every subscription.
+- **Decided inline (below the ADR gate):** the HTTP client (`RestClient`, no SDK, §2), the offered models and default, the refusal to start on inconsistent configuration (§2), the package layout (§5), the key's environment variable name (§7).
 
 ## 10. Quality requirements
 
