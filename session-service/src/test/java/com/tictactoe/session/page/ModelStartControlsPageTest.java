@@ -206,6 +206,49 @@ class ModelStartControlsPageTest extends PageTestBase {
   }
 
   @Test
+  void aModelLimitRefusalWhileFollowingLeavesTheFollowedSessionUntouched() throws Exception {
+    server.answer("GET", "/api/v1/strategies", 200, CATALOG_WITH_KEY);
+    server.answer(
+        "GET",
+        "/api/v1/sessions/" + S1,
+        200,
+        session(S1, "RUNNING", "model", "test/model-a", "random", null));
+    page.navigate(server.url("/?session=" + S1));
+    ScriptedSessionServer.Stream stream = server.nextStream();
+    stream.move(1, "X", 1, 1, "IN_PROGRESS", model(1, 1_200));
+    stream.move(2, "O", 0, 0, "IN_PROGRESS", strategyOrigin());
+    assertThat(page.locator("#moves li").last()).hasText("#3 X is thinking…");
+    server.answer(
+        "POST",
+        "/api/v1/sessions",
+        422,
+        problem(
+            422,
+            "session.model_limit_reached",
+            "Too many games with a language model are running. Try again shortly."));
+    page.locator("#strategyX").selectOption("model");
+    page.locator("#languageModelX").selectOption("test/model-a");
+
+    startButton().click();
+
+    assertThat(page.locator("#start-notice"))
+        .hasText("Too many games with a language model are running. Try again shortly.");
+    assertThat(page).hasURL(Pattern.compile(".*\\?session=" + S1));
+    assertThat(cell(1, 1)).hasText("X");
+    assertThat(cell(0, 0)).hasText("O");
+    assertThat(page.locator("#moves li"))
+        .hasText(
+            new String[] {
+              "#1 X → row 2, col 2 model · 1 attempt · 1.2 s",
+              "#2 O → row 1, col 1 strategy",
+              "#3 X is thinking…"
+            });
+    assertThat(page.locator("#players-line")).hasText("Players: X model (test/model-a) · O random");
+    stream.move(3, "X", 2, 2, "IN_PROGRESS", model(1, 900));
+    assertThat(cell(2, 2)).hasText("X");
+  }
+
+  @Test
   void anUnknownStrategyRefillReShowsTheModelStrategyWhenListed() {
     loadWithKey();
     server.answer(

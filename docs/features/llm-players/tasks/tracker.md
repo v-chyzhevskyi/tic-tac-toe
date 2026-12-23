@@ -28,7 +28,7 @@
 | T21 | Slice-test an engine unreachable beyond the retry budget right after a model move (review S1-1) | tests | candidate (take-home author) | S | T14 | done |
 | T22 | Assert origin STRATEGY on every random and rule-based move on the wire (review S1-2) | tests | candidate (take-home author) | S | T14, T15 | done |
 | T23 | System test: the session's and the engine's boards agree after a model game (review S1-3) | tests | candidate (take-home author) | S | T19 | done |
-| T24 | Page test: a model refusal while following a session leaves SCR-02 unchanged (review S1-4) | ui | candidate (take-home author) | S | T17, T18 | todo |
+| T24 | Page test: a model refusal while following a session leaves SCR-02 unchanged (review S1-4) | ui | candidate (take-home author) | S | T17, T18 | done |
 | T25 | Slice-test the worst-case game duration at the worst-case delay (review S1-5) | tests | candidate (take-home author) | S | T14 | todo |
 | T26 | An interrupt wins over a rejected provider call at shutdown (review S2-2) | app | candidate (take-home author) | S | T06 | todo |
 | T27 | Stop all executors within one shared shutdown deadline and name the one that hangs (review S2-3) | wiring | candidate (take-home author) | S | T15 | todo |
