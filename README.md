@@ -63,6 +63,21 @@ The first run downloads Playwright's headless Chromium (about 150 MB, cached in 
 folder afterwards), so it needs network once. `./gradlew :session-service:installPlaywrightBrowsers`
 fetches it ahead of time.
 
+## Shortcuts with `just` (optional)
+
+If you have [`just`](https://github.com/casey/just) installed, the `justfile` wraps the commands above.
+Nothing needs it: every recipe runs a command from this README.
+
+| Recipe | Runs |
+|---|---|
+| `just` / `just check` | `lint`, then `test`: the gate to pass before opening a pull request |
+| `just install` | `./gradlew assemble` |
+| `just test` | `./gradlew test` |
+| `just lint` | `./gradlew spotlessCheck compileTestJava` |
+| `just fmt` | `./gradlew spotlessApply` |
+| `just run` | `./run.sh` |
+| `just up` | `docker compose up --build` |
+
 ## API
 
 The page uses the session service only:
