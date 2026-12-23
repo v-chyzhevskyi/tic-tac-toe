@@ -35,6 +35,7 @@ class ModelMoveSliceTest extends SliceTestSupport {
     assertThat(requests).allMatch(r -> r.model().equals("test/model-a"));
     assertThat(requests).allMatch(r -> r.authorization().equals("Bearer " + KEY.value()));
     assertOnlyConfirmedMovesWereStreamed(followed);
+    assertStrategyOrigins(followed, seq -> seq % 2 == 0);
   }
 
   @Test

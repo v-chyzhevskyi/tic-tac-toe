@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntPredicate;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Value;
@@ -223,6 +224,38 @@ abstract class SliceTestSupport {
     for (int i = 0; i < recorded.size(); i++) {
       assertThat(recorded.get(i)).isEqualTo(i + 1);
     }
+  }
+
+  /** The origin of a move chosen by a random or rule-based strategy, on the wire. */
+  static final String STRATEGY_ORIGIN =
+      "{\"kind\":\"STRATEGY\",\"attempts\":null,\"thinkingTimeMs\":null,\"fallbackReason\":null}";
+
+  /**
+   * Every move whose seq matches {@code bySeq}, streamed and in the details, carries origin
+   * STRATEGY; at least one move matched.
+   */
+  void assertStrategyOrigins(Followed followed, IntPredicate bySeq) throws Exception {
+    JsonNode expected = json.readTree(STRATEGY_ORIGIN);
+    List<JsonNode> streamed =
+        moves(followed).stream()
+            .map(Event::data)
+            .filter(m -> bySeq.test(m.get("seq").asInt()))
+            .toList();
+    List<JsonNode> recorded = new ArrayList<>();
+    details(followed.sessionId())
+        .get("moves")
+        .forEach(m -> {
+          if (bySeq.test(m.get("seq").asInt())) {
+            recorded.add(m);
+          }
+        });
+    assertThat(streamed).isNotEmpty().hasSameSizeAs(recorded);
+    assertThat(streamed)
+        .allSatisfy(
+            m -> assertThat(m.get("origin")).as("seq %s", m.get("seq")).isEqualTo(expected));
+    assertThat(recorded)
+        .allSatisfy(
+            m -> assertThat(m.get("origin")).as("seq %s", m.get("seq")).isEqualTo(expected));
   }
 
   HttpResponse<String> get(String path) throws Exception {

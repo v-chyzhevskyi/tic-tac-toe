@@ -109,6 +109,7 @@ class ModelLimitSliceTest extends SliceTestSupport {
 
       Followed followed = play("random", "rule-based", Duration.ofSeconds(15));
       assertThat(followed.terminal().name()).isEqualTo("finished");
+      assertStrategyOrigins(followed, seq -> true);
       assertThat(PROVIDER_STUB.requests()).isEmpty();
     }
   }
