@@ -11,6 +11,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Import;
 
 /**
  * AC-16: neither the key (no 4-character run of it), nor a raw answer, nor provider error text
@@ -18,6 +19,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
  * AC-15: the provider is only ever asked for an offered model.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(NoPaceConfig.class)
 @ExtendWith(OutputCaptureExtension.class)
 class KeyConfidentialitySliceTest extends SliceTestSupport {
 

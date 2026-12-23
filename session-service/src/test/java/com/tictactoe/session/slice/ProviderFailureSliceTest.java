@@ -10,10 +10,12 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import tools.jackson.databind.JsonNode;
 
 /** One row of the ADR-0004 table per case, through the real client, strategy, loop and stream. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(NoPaceConfig.class)
 class ProviderFailureSliceTest extends SliceTestSupport {
 
   private static final Duration GAME = Duration.ofSeconds(30);

@@ -41,7 +41,7 @@
 | T34 | Pin the provider-body cap at exactly 65 536 vs 65 537 bytes (re-review N1) | infra | candidate (take-home author) | S | T29 | done |
 | T35 | The cut-call test asserts the returned Temporary(TIMED_OUT), not only the absent WARN (re-review N2) | infra | candidate (take-home author) | S | T28 | done |
 | T36 | A model_unavailable refusal while following leaves SCR-02 status as it was (re-review N3) | ui | candidate (take-home author) | S | T24 | done |
-| T37 | Bring the full gate back within the spec §6 3-minute suite budget: 1 s model budgets and shorter engine-failure deadlines in slices (re-review R3-1) | tests | candidate (take-home author) | S | T33 | todo |
-| T38 | Fix two test-plan wording slips from T32: "e2e and e2e" and the L2 "random-only create" (re-review R3-2, R3-3) | tests | candidate (take-home author) | S | T32 | todo |
+| T37 | Bring the full gate back within the spec §6 3-minute suite budget: 1 s model budgets and shorter engine-failure deadlines in slices (re-review R3-1) | tests | candidate (take-home author) | S | T33 | done |
+| T38 | Fix two test-plan wording slips from T32: "e2e and e2e" and the L2 "random-only create" (re-review R3-2, R3-3) | tests | candidate (take-home author) | S | T32 | done |
 
 **Total:** 38 tasks (T21–T30: review follow-ups from `_review/review-2026-12-23.md`; T31–T36: from `_review/review-2026-12-23-r2.md`; T37–T38: from `_review/review-2026-12-23-r3.md`), ~25 person-days (S ≈ 0.5 d, M ≈ 1 d).
