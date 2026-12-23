@@ -91,6 +91,10 @@ class SessionControllerTest {
     assertThat(s.get("winningLine").isNull()).isTrue();
     assertThat(s.get("moves")).isEmpty();
     assertThat(s.get("error").isNull()).isTrue();
+    for (String key : List.of("languageModelX", "languageModelO", "startedAt", "endedAt")) {
+      assertThat(s.has(key)).as(key).isTrue();
+      assertThat(s.get(key).isNull()).as(key).isTrue();
+    }
   }
 
   @Test
