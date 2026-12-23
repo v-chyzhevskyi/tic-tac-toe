@@ -5,7 +5,7 @@
 
 | # | Task | Layer | Owner | Estimate | Blocked by | Status |
 |---|---|---|---|---|---|---|
-| T01 | [Add MoveOrigin to confirmed moves, the five provider/strategy error kinds, and a language model per player to Session](T01-move-origin-error-kinds-and-language-models.md) | domain | candidate (take-home author) | M | — | todo |
+| T01 | [Add MoveOrigin to confirmed moves, the five provider/strategy error kinds, and a language model per player to Session](T01-move-origin-error-kinds-and-language-models.md) | domain | candidate (take-home author) | M | — | done |
 | T02 | [Widen the Strategy port to return a ProposedMove, and make the loop choose, then pause the remainder of the pace](T02-widen-strategy-port-and-choose-then-pause.md) | app | candidate (take-home author) | M | T01 | todo |
 | T03 | [Implement ThinkingBudget: one deadline, attempts, per-attempt wait and the fallback-reason rule](T03-thinking-budget.md) | domain | candidate (take-home author) | S | T01 | todo |
 | T04 | [Implement the strict AnswerReader: {"cell": 1..9} naming an empty cell, or an unusable reason](T04-answer-reader.md) | domain | candidate (take-home author) | S | — | todo |

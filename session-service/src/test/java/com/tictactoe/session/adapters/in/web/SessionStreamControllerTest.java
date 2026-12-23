@@ -186,7 +186,12 @@ class SessionStreamControllerTest {
   private UUID running() {
     Session created =
         Session.create(
-            UUID.randomUUID(), SessionFixtures.RANDOM, SessionFixtures.RANDOM, Instant.now());
+            UUID.randomUUID(),
+            SessionFixtures.RANDOM,
+            null,
+            SessionFixtures.RANDOM,
+            null,
+            Instant.now());
     sessions.create(created, Integer.MAX_VALUE);
     sessions.update(created.id(), s -> s.start(Instant.now()).attachGame(UUID.randomUUID()));
     return created.id();
@@ -208,7 +213,8 @@ class SessionStreamControllerTest {
                         new com.tictactoe.session.domain.Confirmation(
                             9, c.player(), c.cell(), c.board(), GameStatus.DRAW, null, null);
                   }
-                  return s.record(c, Instant.now());
+                  return s.record(
+                      c, com.tictactoe.session.domain.MoveOrigin.strategy(), Instant.now());
                 }));
   }
 

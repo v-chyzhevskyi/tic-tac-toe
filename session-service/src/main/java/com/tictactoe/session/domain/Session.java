@@ -15,6 +15,8 @@ public final class Session {
   private final UUID id;
   private final StrategyName strategyX;
   private final StrategyName strategyO;
+  private final LanguageModelName languageModelX;
+  private final LanguageModelName languageModelO;
   private final SimulationState state;
   private final UUID gameId;
   private final List<ConfirmedMove> confirmedMoves;
@@ -31,6 +33,8 @@ public final class Session {
       UUID id,
       StrategyName strategyX,
       StrategyName strategyO,
+      LanguageModelName languageModelX,
+      LanguageModelName languageModelO,
       SimulationState state,
       UUID gameId,
       List<ConfirmedMove> confirmedMoves,
@@ -45,6 +49,10 @@ public final class Session {
     this.id = Objects.requireNonNull(id);
     this.strategyX = Objects.requireNonNull(strategyX);
     this.strategyO = Objects.requireNonNull(strategyO);
+    requireModelIffModelStrategy(strategyX, languageModelX);
+    requireModelIffModelStrategy(strategyO, languageModelO);
+    this.languageModelX = languageModelX;
+    this.languageModelO = languageModelO;
     this.state = Objects.requireNonNull(state);
     this.gameId = gameId;
     this.confirmedMoves = List.copyOf(confirmedMoves);
@@ -58,12 +66,23 @@ public final class Session {
     this.endedAt = endedAt;
   }
 
+  /**
+   * A new session. Each player has a language model iff its strategy is {@code model}; anything
+   * else is a programming error ({@code CreateSession} refuses it with a typed exception first).
+   */
   public static Session create(
-      UUID id, StrategyName strategyX, StrategyName strategyO, Instant now) {
+      UUID id,
+      StrategyName strategyX,
+      LanguageModelName languageModelX,
+      StrategyName strategyO,
+      LanguageModelName languageModelO,
+      Instant now) {
     return new Session(
         id,
         strategyX,
         strategyO,
+        languageModelX,
+        languageModelO,
         SimulationState.CREATED,
         null,
         List.of(),
@@ -95,11 +114,12 @@ public final class Session {
   }
 
   /**
-   * Records an engine confirmation. A repeat of an already-recorded move is a no-op (AC-13). A win
-   * or draw finishes the session (AC-12).
+   * Records an engine confirmation with the move's origin. A repeat of an already-recorded move is
+   * a no-op that keeps the first origin (AC-13, AC-12 here). A win or draw finishes the session.
    */
-  public Session record(Confirmation c, Instant confirmedAt) {
+  public Session record(Confirmation c, MoveOrigin origin, Instant confirmedAt) {
     requireRunning();
+    Objects.requireNonNull(origin);
     int size = confirmedMoves.size();
     if (c.seq() >= 1 && c.seq() <= size) {
       if (confirmedMoves.get(c.seq() - 1).cell().equals(c.cell())) {
@@ -111,12 +131,14 @@ public final class Session {
       throw new IllegalStateException("confirmation out of order: " + c.seq());
     }
     List<ConfirmedMove> moves = new ArrayList<>(confirmedMoves);
-    moves.add(new ConfirmedMove(c.seq(), c.player(), c.cell(), confirmedAt));
+    moves.add(new ConfirmedMove(c.seq(), c.player(), c.cell(), confirmedAt, origin));
     boolean over = c.status().isOver();
     return new Session(
         id,
         strategyX,
         strategyO,
+        languageModelX,
+        languageModelO,
         over ? SimulationState.FINISHED : SimulationState.RUNNING,
         gameId,
         moves,
@@ -142,6 +164,14 @@ public final class Session {
         now);
   }
 
+  private static void requireModelIffModelStrategy(
+      StrategyName strategy, LanguageModelName languageModel) {
+    if (strategy.isModel() != (languageModel != null)) {
+      throw new IllegalArgumentException(
+          "a player has a language model iff its strategy is " + StrategyName.MODEL);
+    }
+  }
+
   private void requireRunning() {
     if (state != SimulationState.RUNNING) {
       throw new IllegalStateException("session is " + state);
@@ -159,6 +189,8 @@ public final class Session {
         id,
         strategyX,
         strategyO,
+        languageModelX,
+        languageModelO,
         nextState,
         nextGameId,
         moves,
@@ -182,6 +214,24 @@ public final class Session {
 
   public StrategyName strategyO() {
     return strategyO;
+  }
+
+  public LanguageModelName languageModelX() {
+    return languageModelX;
+  }
+
+  public LanguageModelName languageModelO() {
+    return languageModelO;
+  }
+
+  /** The language model {@code player} is asked, or null when its strategy is not a model. */
+  public LanguageModelName languageModelOf(Player player) {
+    return player == Player.X ? languageModelX : languageModelO;
+  }
+
+  /** Whether the session takes a model-session slot (AC-14). */
+  public boolean hasModelPlayer() {
+    return strategyX.isModel() || strategyO.isModel();
   }
 
   public SimulationState state() {

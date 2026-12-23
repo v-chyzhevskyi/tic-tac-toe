@@ -28,6 +28,7 @@ public class CreateSession {
   public Session execute(String strategyX, String strategyO) {
     StrategyName x = catalog.validate(strategyX);
     StrategyName o = catalog.validate(strategyO);
-    return sessions.create(Session.create(UUID.randomUUID(), x, o, clock.instant()), limit);
+    return sessions.create(
+        Session.create(UUID.randomUUID(), x, null, o, null, clock.instant()), limit);
   }
 }

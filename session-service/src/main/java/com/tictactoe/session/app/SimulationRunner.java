@@ -3,6 +3,7 @@ package com.tictactoe.session.app;
 import com.tictactoe.session.domain.Cell;
 import com.tictactoe.session.domain.Confirmation;
 import com.tictactoe.session.domain.ErrorReason;
+import com.tictactoe.session.domain.MoveOrigin;
 import com.tictactoe.session.domain.Player;
 import com.tictactoe.session.domain.RetryBudget;
 import com.tictactoe.session.domain.Session;
@@ -103,7 +104,10 @@ public class SimulationRunner implements SimulationLauncher {
       session =
           feed.publishMove(
               sessionId,
-              () -> sessions.update(sessionId, s -> s.record(confirmation, clock.instant())));
+              () ->
+                  sessions.update(
+                      sessionId,
+                      s -> s.record(confirmation, MoveOrigin.strategy(), clock.instant())));
       log.info(
           "Move {} confirmed: {} at ({},{}), confirmedAt={}",
           seq,

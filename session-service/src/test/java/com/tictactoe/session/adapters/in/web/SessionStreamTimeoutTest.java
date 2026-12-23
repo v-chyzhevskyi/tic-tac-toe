@@ -64,7 +64,12 @@ class SessionStreamTimeoutTest {
     Session created =
         sessions.create(
             Session.create(
-                UUID.randomUUID(), SessionFixtures.RANDOM, SessionFixtures.RANDOM, Instant.now()),
+                UUID.randomUUID(),
+                SessionFixtures.RANDOM,
+                null,
+                SessionFixtures.RANDOM,
+                null,
+                Instant.now()),
             100);
     HttpResponse<InputStream> response =
         HttpClient.newHttpClient()

@@ -8,7 +8,12 @@ public record ErrorReason(Kind kind, String message, String rule) {
   public enum Kind {
     ENGINE_UNAVAILABLE,
     GAME_LOST,
-    RULE_REFUSED
+    RULE_REFUSED,
+    PROVIDER_KEY_REFUSED,
+    PROVIDER_CREDIT_EXHAUSTED,
+    PROVIDER_MODEL_UNAVAILABLE,
+    PROVIDER_FAILED,
+    STRATEGY_FAILED
   }
 
   public ErrorReason {
@@ -34,5 +39,34 @@ public record ErrorReason(Kind kind, String message, String rule) {
    */
   public static ErrorReason ruleRefused(String rule, String detail) {
     return new ErrorReason(Kind.RULE_REFUSED, detail, rule);
+  }
+
+  /** The model provider refused the key (AC-09). */
+  public static ErrorReason providerKeyRefused() {
+    return new ErrorReason(Kind.PROVIDER_KEY_REFUSED, "The model provider refused the key.", null);
+  }
+
+  /** The model provider credit is exhausted (AC-09). */
+  public static ErrorReason providerCreditExhausted() {
+    return new ErrorReason(
+        Kind.PROVIDER_CREDIT_EXHAUSTED, "The model provider credit is exhausted.", null);
+  }
+
+  /** The chosen language model is not available to this key (AC-09). */
+  public static ErrorReason providerModelUnavailable() {
+    return new ErrorReason(
+        Kind.PROVIDER_MODEL_UNAVAILABLE,
+        "The chosen language model is not available to this key.",
+        null);
+  }
+
+  /** Any other provider failure (AC-10b). */
+  public static ErrorReason providerFailed() {
+    return new ErrorReason(Kind.PROVIDER_FAILED, "The model provider failed unexpectedly.", null);
+  }
+
+  /** An unexpected fault in the model strategy's own code (AC-10, AC-10b). */
+  public static ErrorReason strategyFailed() {
+    return new ErrorReason(Kind.STRATEGY_FAILED, "The model strategy failed.", null);
   }
 }

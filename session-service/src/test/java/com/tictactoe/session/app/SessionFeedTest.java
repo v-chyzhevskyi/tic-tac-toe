@@ -11,6 +11,7 @@ import com.tictactoe.session.domain.Cell;
 import com.tictactoe.session.domain.Confirmation;
 import com.tictactoe.session.domain.ErrorReason;
 import com.tictactoe.session.domain.GameStatus;
+import com.tictactoe.session.domain.MoveOrigin;
 import com.tictactoe.session.domain.Player;
 import com.tictactoe.session.domain.Session;
 import com.tictactoe.session.domain.SessionFixtures;
@@ -118,7 +119,9 @@ class SessionFeedTest {
     feed.publishMove(
         four.id(),
         () ->
-            store.updateAndGet(s -> s.record(SessionFixtures.xWinsTopRowMove5(s.lastBoard()), T0)));
+            store.updateAndGet(s ->
+                s.record(
+                    SessionFixtures.xWinsTopRowMove5(s.lastBoard()), MoveOrigin.strategy(), T0)));
 
     for (Recorder r : List.of(a, b)) {
       assertThat(r.moveSeqs()).containsExactly(5);
@@ -278,6 +281,6 @@ class SessionFeedTest {
     if (seq == 9) {
       c = new Confirmation(c.seq(), c.player(), c.cell(), c.board(), GameStatus.DRAW, null, null);
     }
-    return s.record(c, T0.plusSeconds(seq));
+    return s.record(c, MoveOrigin.strategy(), T0.plusSeconds(seq));
   }
 }
