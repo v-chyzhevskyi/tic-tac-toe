@@ -9,7 +9,7 @@
 | T02 | [Widen the Strategy port to return a ProposedMove, and make the loop choose, then pause the remainder of the pace](T02-widen-strategy-port-and-choose-then-pause.md) | app | candidate (take-home author) | M | T01 | todo |
 | T03 | [Implement ThinkingBudget: one deadline, attempts, per-attempt wait and the fallback-reason rule](T03-thinking-budget.md) | domain | candidate (take-home author) | S | T01 | todo |
 | T04 | [Implement the strict AnswerReader: {"cell": 1..9} naming an empty cell, or an unusable reason](T04-answer-reader.md) | domain | candidate (take-home author) | S | — | done |
-| T05 | [Add ModelProperties with a redacting ApiKey, validated bounds and the model.* block in application.yml](T05-model-properties-and-api-key.md) | wiring | candidate (take-home author) | S | — | todo |
+| T05 | [Add ModelProperties with a redacting ApiKey, validated bounds and the model.* block in application.yml](T05-model-properties-and-api-key.md) | wiring | candidate (take-home author) | S | — | done |
 | T06 | [Implement ModelStrategy behind a LanguageModel port: attempt on a helper thread, retry with the reason, fallback, or StrategyFailure](T06-model-strategy.md) | app | candidate (take-home author) | M | T02, T03, T04 | todo |
 | T07 | [Implement TogetherLanguageModel: strict-schema chat request, explicit timeouts, and status classification per ADR-0004](T07-together-language-model-adapter.md) | infra | candidate (take-home author) | M | T05, T06 | todo |
 | T08 | [Inject strategies into StrategyCatalog with model availability, and validate language models and the no-key rule in CreateSession](T08-catalog-and-create-validation.md) | app | candidate (take-home author) | M | T01, T02, T05 | todo |

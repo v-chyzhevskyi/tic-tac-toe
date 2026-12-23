@@ -29,6 +29,20 @@ simulation:
     finished-ttl: 20m
     never-started-ttl: 15m
     sweep-interval: 60s
+# The model strategy. Every value is documented once, on ModelProperties.
+model:
+  # The operator's key, from the environment only; never a value here (ADR-0007).
+  api-key: ${MODEL_PROVIDER_KEY:}
+  base-url: https://api.together.ai
+  offered:
+    - Qwen/Qwen3.5-9B
+    - zai-org/GLM-5.3-Flash
+  default: Qwen/Qwen3.5-9B
+  attempts: 3
+  thinking-time: 10s
+  attempt-limit: 5s
+  session-limit: 5
+  connect-timeout: 1s
 management:
   endpoints:
     web:
