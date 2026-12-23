@@ -151,10 +151,18 @@ abstract class SliceTestSupport {
   }
 
   BlockingQueue<Event> open(String sessionId) throws Exception {
-    HttpRequest request =
+    return open(sessionId, null);
+  }
+
+  /** Opens the stream as a reconnecting browser does, after {@code lastEventId} (or from 0). */
+  BlockingQueue<Event> open(String sessionId, String lastEventId) throws Exception {
+    HttpRequest.Builder builder =
         HttpRequest.newBuilder(uri("/api/v1/sessions/" + sessionId + "/events"))
-            .header("Accept", "text/event-stream")
-            .build();
+            .header("Accept", "text/event-stream");
+    if (lastEventId != null) {
+      builder.header("Last-Event-ID", lastEventId);
+    }
+    HttpRequest request = builder.build();
     HttpResponse<Stream<String>> response = http.send(request, HttpResponse.BodyHandlers.ofLines());
     assertThat(response.statusCode()).isEqualTo(200);
     BlockingQueue<Event> queue = new LinkedBlockingQueue<>();
