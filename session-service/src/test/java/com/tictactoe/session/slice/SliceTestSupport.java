@@ -43,8 +43,16 @@ abstract class SliceTestSupport {
 
   static final SentinelKey KEY = SentinelKey.generate();
   static final StubProvider PROVIDER_STUB = new StubProvider();
+  // Delayed answers are served asynchronously, so answers held for seconds (and calls the session
+  // already cut) never exhaust the stub's threads for the next test.
   static final WireMockServer PROVIDER =
-      new WireMockServer(options().dynamicPort().extensions(PROVIDER_STUB));
+      new WireMockServer(
+          options()
+              .dynamicPort()
+              .containerThreads(64)
+              .asynchronousResponseEnabled(true)
+              .asynchronousResponseThreads(32)
+              .extensions(PROVIDER_STUB));
 
   static {
     ENGINE.start();

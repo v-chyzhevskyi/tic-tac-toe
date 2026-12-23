@@ -82,6 +82,24 @@ class SessionFeedTest {
   }
 
   @Test
+  void closeAllEndsEveryOpenStreamWithNoEventSoShutdownNeverWaitsOnThem() {
+    Session first = withMoves(running(), DRAW[0]);
+    Session second = running();
+    Recorder a = new Recorder();
+    Recorder b = new Recorder();
+    Recorder c = new Recorder();
+    feed.subscribe(first.id(), 1, () -> first, a);
+    feed.subscribe(first.id(), 1, () -> first, b);
+    feed.subscribe(second.id(), 0, () -> second, c);
+
+    feed.closeAll();
+
+    assertThat(List.of(a, b, c)).allMatch(Recorder::isCompleted);
+    assertThat(a.events).isEmpty();
+    assertThat(c.events).isEmpty();
+  }
+
+  @Test
   void aLastSeenAboveTheLastMoveReplaysNothing() {
     Session session = withMoves(running(), DRAW[0]);
     Recorder r = new Recorder();

@@ -6,6 +6,7 @@ import com.github.tomakehurst.wiremock.http.Fault;
 import com.github.tomakehurst.wiremock.http.ResponseDefinition;
 import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -33,8 +34,8 @@ final class StubProvider implements ResponseDefinitionTransformerV2 {
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final Pattern EMPTY_CELLS = Pattern.compile("Empty cells: ([0-9, ]+)");
 
-  /** One recorded request: its body and its Authorization header. */
-  record Request(JsonNode body, String authorization) {
+  /** One recorded request: its body, its Authorization header and when it arrived. */
+  record Request(JsonNode body, String authorization, Instant at) {
     String model() {
       return body.get("model").asString();
     }
@@ -115,7 +116,8 @@ final class StubProvider implements ResponseDefinitionTransformerV2 {
   @Override
   public ResponseDefinition transform(ServeEvent event) {
     JsonNode body = JSON.readTree(event.getRequest().getBodyAsString());
-    Request request = new Request(body, event.getRequest().getHeader("Authorization"));
+    Request request =
+        new Request(body, event.getRequest().getHeader("Authorization"), Instant.now());
     requests.add(request);
     Reply reply = script.poll();
     if (reply == null) {
