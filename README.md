@@ -205,10 +205,31 @@ Errors are RFC 9457 Problem Details. The full contract is in
   key). On restart the session service would find `running` sessions and resume each from its last
   confirmed `seq`: the engine already replays an applied move, so resuming is safe. The SSE replay
   then works unchanged from stored moves.
+- **Horizontal scaling:** today each service is a single instance, and three things tie it to one
+  process: in-memory state, the simulation loop running inside the session service, and per-process
+  limits. To run several instances of each:
+  - *Engine:* with games in the shared store, every instance is stateless. Two instances racing on
+    one move are settled by a unique `(gameId, seq)` key instead of `ConcurrentHashMap.compute`. The
+    loser reads the stored move and replays its confirmation, exactly as an identical retry does
+    now, so any instance behind a plain load balancer can take any call.
+  - *Session simulations:* exactly one instance drives each running session, under a lease (owner
+    plus expiry, renewed by heartbeat, for example a row claimed with `SELECT … FOR UPDATE SKIP
+    LOCKED`). If an instance dies, its lease expires and another instance resumes from the last
+    confirmed `seq`. The engine's replay of an applied move makes the overlap safe.
+  - *Live view (SSE):* a viewer can be connected to any instance. Each confirmed move is published
+    to a channel (Postgres `LISTEN/NOTIFY`, Redis pub/sub or a broker), and every instance's
+    `SessionFeed` relays it to its own subscribers. Replay comes from the store, and `Last-Event-ID`
+    already prevents gaps on reconnect. Sticky routing by session id is the simpler interim step.
+  - *Limits:* the running-session limit (100) and the model-session limit (5) are atomic counters
+    inside one process. With N instances they would allow N times as much, and the model limit is
+    the spend cap. They become one shared counter or semaphore, reserved atomically at create as
+    now, and released when the session ends or its lease expires.
+  - *Retention sweeps:* each instance sweeps on its own timer. With a shared store a sweep runs on
+    one instance at a time (a scheduler lock) or is made idempotent.
 - **Service discovery:** not needed for two services with one fixed engine URL
   (`ENGINE_BASE_URL`). It earns its keep once the engine runs as several instances that come and
   go; then the platform's DNS-based discovery (or a client-side registry) replaces the static URL.
 - **API gateway:** the page talks to one service, and the engine is internal. A gateway becomes
   worthwhile with several public services, or to centralize TLS, authentication and rate limiting.
 - **Operations:** metrics and tracing across the session → engine call, alerts on errored sessions
-  and retry exhaustion, and a shared store for sessions so the session service can scale out.
+  and retry exhaustion, and fallback rate and provider latency for model players.
