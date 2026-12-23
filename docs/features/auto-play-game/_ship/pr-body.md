@@ -83,6 +83,12 @@ moves to the page over SSE, replaying them on every reconnect. See
 Reviews: `docs/features/auto-play-game/_review/review-2026-12-22.md` (F-01..F-14, all resolved) and
 `review-2026-12-22-2.md` (R-01..R-04, docs only, addressed in T30).
 
+Also in this PR, outside the task list:
+- 65ca4aa adds a `justfile` and a README section that lists its recipes:
+  - `check` (lint + test), `install`, `test`, `lint`, `fmt`;
+  - `run` (`./run.sh`) and `up` (`docker compose up --build`).
+- `just` is optional. Every recipe wraps a command the README already documents, so the prerequisites stay a JDK 21 only (AC-19).
+
 ## Verification
 
 - `./gradlew build --rerun-tasks` → BUILD SUCCESSFUL in 2m 41s: 308 tests, 0 failures, 0 skipped.
