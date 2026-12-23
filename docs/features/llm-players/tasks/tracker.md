@@ -24,5 +24,5 @@
 | T17 | [Page SCR-01: model strategy and language model pickers, the no-key unavailable state, and the four new create refusals](T17-ui-start-controls-model-pickers.md) | ui | candidate (take-home author) | M | — | done |
 | T18 | [Page SCR-02: OriginTag on every row, the derived thinking row, the Players line, details-on-follow and the provider errored notices](T18-ui-live-view-origins-and-thinking.md) | ui | candidate (take-home author) | M | T17 | done |
 | T19 | [System-test a model-against-model game on both real jars against a loopback stub provider, and run the suite in CI with a dummy key set](T19-system-test-and-ci-key-step.md) | tests | candidate (take-home author) | S | T10, T12, T13 | done |
-| T20 | [Document the model strategy for operators and reviewers: README, architecture-map §Frontend OriginTag, glossary flags](T20-docs-readme-and-map.md) | docs | candidate (take-home author) | S | T12, T18 | todo |
+| T20 | [Document the model strategy for operators and reviewers: README, architecture-map §Frontend OriginTag, glossary flags](T20-docs-readme-and-map.md) | docs | candidate (take-home author) | S | T12, T18 | done |
 **Total:** 20 tasks, ~16 person-days (S ≈ 0.5 d, M ≈ 1 d).
