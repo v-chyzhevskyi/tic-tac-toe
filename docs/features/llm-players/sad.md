@@ -320,6 +320,174 @@ sequenceDiagram
     Note over Page: the board stays at the last confirmed move, and no reason quotes the provider (AC-10, AC-16)
 ```
 
+### Flow 4: Model against model, played to its end (AC-02, AC-15, AC-16)
+
+Drawn by `sequences` with generic participants. `<service> game authority` is the engine-side service that rules on moves (unchanged, ADR-0001). The other `<service>` owns sessions and strategies.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as <user>
+    participant UI as <ui>
+    participant S as <service>
+    participant D as <data-store>
+    participant X as <external-system>
+    participant G as <service> game authority
+
+    Note over U,S: Precondition: a key is configured and at least two language models are offered (AC-02, AC-19)
+    U->>UI: chooses model with offered model A for X, model with offered model B for O, presses Start
+    UI->>S: create a session with both strategies and their language models
+    S->>S: check A and B against the offered list (AC-03, AC-15)
+    S->>D: reserve a running slot and a model-session slot in one atomic step
+    Note over S,D: persists session with its language model per player, model-session count
+    D-->>S: reserved
+    S-->>UI: session created, naming model A for X and model B for O
+    UI->>S: start its simulation
+    S->>G: create a game
+    G-->>S: game created
+    S-->>UI: started
+    UI-->>U: X shown as thinking
+    loop each move until a win or a draw
+        S->>X: ask only the mover's own model, A on turns of X and B on turns of O, for one cell
+        Note over S,X: the request names only that offered model and carries the key only in its authorization header (AC-15, AC-16)
+        X-->>S: answer, retried or replaced by a fallback move within the thinking budget as in flow 2
+        S->>G: submit the proposed move with its move number
+        G-->>S: confirmation with the game status
+        S->>D: record the confirmed move with its origin
+        Note over S,D: persists confirmed move with its move origin, keyed by session and move number
+        S-->>UI: move event with origin, attempts and thinking time
+        UI-->>U: row with its origin, the other model player shown as thinking
+    end
+    alt the game ends with a win or a draw (AC-02)
+        S->>D: mark the session finished and release both slots in one atomic step
+        Note over S,D: persists session status finished, model-session count released
+        S-->>UI: finished event with the result
+        UI-->>U: result shown as before, every row keeps its origin
+    else a permanent refusal, an unexpected failure or an engine failure
+        S->>D: mark the session errored and release both slots, as in flow 3
+        Note over S,D: persists session status errored with its reason
+        S-->>UI: errored event, the reason names its source and never quotes the provider (AC-10, AC-16)
+    end
+    Note over U,S: Postcondition: every model move of X came from A and every one of O from B, and no unoffered model was ever named to the provider
+```
+
+### Flow 5: A reload, a second tab or the session details show the same origins (AC-12, AC-10, AC-16)
+
+The page reads a session only through its stream, which replays the confirmed moves on every subscription (auto-play-game ADR-0006). A hiring reviewer reads the session details directly.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as <user>
+    participant UI as <ui>
+    participant C as <client>
+    participant S as <service>
+    participant D as <data-store>
+
+    Note over U,S: Precondition: a session, with or without a model player, has confirmed moves 1 to N, each recorded with its move origin
+    alt the demo viewer reloads the page or opens the session link in another tab
+        U->>UI: reloads, or opens the link
+        UI->>S: follow the session stream from the start
+        S->>D: read the session with its confirmed moves and their origins
+        D-->>S: moves 1 to N with origins, the session status and any error reason
+        S-->>UI: replayed move events 1 to N, each with the origin, attempts and thinking time it had live
+        S-->>UI: the terminal finished or errored event if the session has ended, else live events follow
+        UI-->>U: every row shows the same origin as live, and a running model player to move is shown as thinking again
+    else the stream drops and the page reconnects from the last move it saw
+        UI->>S: follow the stream again from the last seen move number
+        S->>D: read the confirmed moves after it
+        D-->>S: only the missed moves, with their origins
+        S-->>UI: the missed move events, each with its origin, none repeated
+    else a hiring reviewer asks for the session details
+        C->>S: fetch the session details
+        S->>D: read the session with its confirmed moves
+        D-->>S: session and moves
+        S-->>C: the language model per player, each move with its origin, attempts and thinking time, and the reason if errored
+    end
+    opt a move's confirmation was retried after a timeout
+        Note over S,D: the identical retry got the original confirmation back, so the move was recorded once with one origin
+    end
+    opt the session ended as errored, or a move fell back, because of the model provider
+        Note over S,UI: the replayed reason names the model provider, never the engine, in the system's own words (AC-10, AC-16)
+    end
+    Note over U,S: Postcondition: no confirmed move is missing its origin, and none is shown twice
+```
+
+### Cross-cutting: Shutdown while a model player is thinking (spec §6 Shutdown; ADR-0003)
+
+Today the session threads are interrupted on shutdown, and an interrupted simulation just stops (auto-play-game ADR-0004). This flow shows that a model wait follows the same rule and adds nothing to it.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant O as <client>
+    participant UI as <ui>
+    participant S as <service>
+    participant X as <external-system>
+    participant G as <service> game authority
+
+    Note over O,S: Precondition: a session with a model player is running, and its model strategy is awaiting an attempt within the thinking budget
+    S->>X: ask the language model for one cell (attempt in flight on a helper thread)
+    O->>S: shutdown signal
+    S->>S: interrupt every session thread, the waiting model strategy included
+    S->>X: cancel the attempt in flight, and ignore any later answer
+    alt the wait is interrupted before the thinking budget ran out
+        Note over S: no fallback move, no engine call, the move is never sent
+    else the budget ran out at the same moment
+        Note over S: the interrupt wins, so still no fallback move and no engine call
+    end
+    S-->>UI: open streams close, as for any other session at shutdown
+    Note over S,G: the engine receives nothing more from this session
+    Note over O,S: Postcondition: the service has stopped within 2 s of the signal, no move was made up, and the in-memory session is gone with the process, as before
+```
+
+### Coverage of user stories and acceptance criteria
+
+Checked by `sequences` on 2026-12-23 against spec §4 and §5. Every user story has a flow, and every AC is shown by a flow, a branch or an explicit N/A.
+
+| User story | Realised by |
+|---|---|
+| US-01 Choose a model player | Flow 1, Flow 4 |
+| US-02 Watch where each move came from | Flow 2, Flow 4, Flow 5 |
+| US-03 Finish the game despite bad answers | Flow 2 |
+| US-04 Be told when the provider refuses | Flow 3, Flow 5 (the reason after a reload) |
+| US-05 Run without a key | Flow 1 (no-key branches) |
+| US-06 Keep spend bounded | Flow 1 (limit branch), Flow 4 (atomic slot reservation and release) |
+| US-07 Keep the key private | Flows 3, 4 and 5 (notes), plus the §8 Secrets row |
+| US-08 Engine stays the only authority | Flow 3 (engine-refusal branch) |
+| US-09 Verify failure handling without a key | N/A at runtime: AC-18 is a property of the test run (§8 Test isolation, ADR-0007) |
+| US-10 Offer models with my own key | Flow 1 (offered-list branch, AC-19) |
+
+| AC | Shown by |
+|---|---|
+| AC-01 | Flow 1, accepted branch |
+| AC-02 | Flow 4 |
+| AC-03 | Flow 1, refused branch. Flow 4 step "check A and B against the offered list" |
+| AC-04 | Flow 2, final move event. Flow 4 loop |
+| AC-05 | Flow 2, usable and unusable branches |
+| AC-06 | Flow 2, usable and unusable branches |
+| AC-07 | Flow 2, fallback `opt` |
+| AC-08 | Flow 2, temporary-failure branch |
+| AC-09 | Flow 3, permanent-refusal branch |
+| AC-10 | Flow 3, closing note. Flow 5, provider-reason `opt` |
+| AC-10b | Flow 3, unlisted-failure branch |
+| AC-11 | Flow 3, engine-refusal branch |
+| AC-12 | Flow 5 |
+| AC-13 | Flow 1, both no-key branches |
+| AC-14 | Flow 1, limit branch |
+| AC-15 | Flow 4, note on the provider request. Flow 1, AC-03 branch (refused before any call) |
+| AC-16 | Cross-cutting, not one flow: notes in Flows 3, 4 and 5, plus the §8 Secrets and Untrusted provider output rows |
+| AC-17 | Flow 2, pause note |
+| AC-18 | N/A at runtime: the tests never call the provider, a build and test-time property (§8 Test isolation, ADR-0007) |
+| AC-19 | Flow 1, key-configured branch |
+| spec §6 Shutdown (NFR) | Cross-cutting: Shutdown while a model player is thinking |
+
+**Flagged by `sequences` (flag only, nothing decided here):**
+- **Two naming styles in §6.** Flows 1–3, seeded by `design`, name the §5 containers. Flows 4–6 use the generic runtime-view vocabulary, and `<service> game authority` stands for the unchanged engine-service. If one style is wanted, `design` should reconcile them. No new participant is introduced: every participant maps to a §5 container or the external provider.
+- **ADR-0003 does not say which wins when shutdown and the deadline coincide.** The shutdown flow assumes the interrupt wins (no fallback move, no engine call), as spec §6 Shutdown requires. Worth one sentence in ADR-0003 through `decide-adr` or a manual edit, and one test in `plan-tests`.
+- **Persist notes for `data-model`:** the session with its language model per player; the model-session count, reserved and released in the same atomic step as the running slot; each confirmed move with its move origin, keyed by session and move number; the session status with its error reason. All of it stays in the existing in-memory per-session store (project ADR-0003). Reads are by session id, plus the moves after a given move number for replay, which the store already serves.
+- **Order.** The new flows are appended after the design-seeded ones and not interleaved by user story, so the existing blocks stay as they are.
+
 ## 7. Deployment view
 
 The topology is unchanged from auto-play-game §7: two JVM processes, one instance each, with the simulation loops and now the model strategies running inside `session-service` on virtual threads. `./run.sh` is the primary path and `docker compose up --build` is verified in CI only. Three things change:
