@@ -25,4 +25,15 @@
 | T18 | [Page SCR-02: OriginTag on every row, the derived thinking row, the Players line, details-on-follow and the provider errored notices](T18-ui-live-view-origins-and-thinking.md) | ui | candidate (take-home author) | M | T17 | done |
 | T19 | [System-test a model-against-model game on both real jars against a loopback stub provider, and run the suite in CI with a dummy key set](T19-system-test-and-ci-key-step.md) | tests | candidate (take-home author) | S | T10, T12, T13 | done |
 | T20 | [Document the model strategy for operators and reviewers: README, architecture-map §Frontend OriginTag, glossary flags](T20-docs-readme-and-map.md) | docs | candidate (take-home author) | S | T12, T18 | done |
-**Total:** 20 tasks, ~16 person-days (S ≈ 0.5 d, M ≈ 1 d).
+| T21 | Slice-test an engine unreachable beyond the retry budget right after a model move (review S1-1) | tests | candidate (take-home author) | S | T14 | todo |
+| T22 | Assert origin STRATEGY on every random and rule-based move on the wire (review S1-2) | tests | candidate (take-home author) | S | T14, T15 | todo |
+| T23 | System test: the session's and the engine's boards agree after a model game (review S1-3) | tests | candidate (take-home author) | S | T19 | todo |
+| T24 | Page test: a model refusal while following a session leaves SCR-02 unchanged (review S1-4) | ui | candidate (take-home author) | S | T17, T18 | todo |
+| T25 | Slice-test the worst-case game duration at the worst-case delay (review S1-5) | tests | candidate (take-home author) | S | T14 | todo |
+| T26 | An interrupt wins over a rejected provider call at shutdown (review S2-2) | app | candidate (take-home author) | S | T06 | todo |
+| T27 | Stop all executors within one shared shutdown deadline and name the one that hangs (review S2-3) | wiring | candidate (take-home author) | S | T15 | todo |
+| T28 | Provider-call logs carry sessionId/gameId and a cut call is not logged as NO_CONNECTION (review S2-1) | infra | candidate (take-home author) | S | T06, T07 | todo |
+| T29 | Cap the provider's 200 body and treat an oversized body as Unexpected (review S2-4) | infra | candidate (take-home author) | S | T07 | todo |
+| T30 | One uniform-random-cell rule: ModelStrategy's fallback uses RandomStrategy.pick (review S2-5) | app | candidate (take-home author) | S | T06 | todo |
+
+**Total:** 30 tasks (T21–T30: review follow-ups from `_review/review-2026-12-23.md`), ~21 person-days (S ≈ 0.5 d, M ≈ 1 d).

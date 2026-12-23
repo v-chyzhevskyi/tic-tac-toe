@@ -447,6 +447,169 @@
         "docs/architecture-map.md"
       ],
       "file": "docs/features/llm-players/tasks/T20-docs-readme-and-map.md"
+    },
+    {
+      "id": "T21",
+      "title": "Slice-test an engine unreachable beyond the retry budget right after a model move (review S1-1)",
+      "layer": "tests",
+      "deps": [
+        "T14"
+      ],
+      "acs": [
+        "AC-10",
+        "AC-11"
+      ],
+      "dod": "A slice where the provider answers move 1 and the engine goes down from seq 1 ends ENGINE_UNAVAILABLE with exactly one provider request for that seq and no move event.",
+      "files_hint": [
+        "session-service/src/test/java/com/tictactoe/session/slice/ModelMoveSliceTest.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23.md"
+    },
+    {
+      "id": "T22",
+      "title": "Assert origin STRATEGY on every random and rule-based move on the wire (review S1-2)",
+      "layer": "tests",
+      "deps": [
+        "T14",
+        "T15"
+      ],
+      "acs": [
+        "AC-04"
+      ],
+      "dod": "A no-key random game and a model-against-random game assert STRATEGY origin on every non-model move event and details move.",
+      "files_hint": [
+        "session-service/src/test/java/com/tictactoe/session/slice/ModelLimitSliceTest.java",
+        "session-service/src/test/java/com/tictactoe/session/slice/ModelMoveSliceTest.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23.md"
+    },
+    {
+      "id": "T23",
+      "title": "System test: the session's and the engine's boards agree after a model game (review S1-3)",
+      "layer": "tests",
+      "deps": [
+        "T19"
+      ],
+      "acs": [
+        "AC-02"
+      ],
+      "dod": "ModelGameSystemTest compares the engine game's board with the session details board.",
+      "files_hint": [
+        "system-tests/src/test/java/com/tictactoe/system/ModelGameSystemTest.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23.md"
+    },
+    {
+      "id": "T24",
+      "title": "Page test: a model refusal while following a session leaves SCR-02 unchanged (review S1-4)",
+      "layer": "ui",
+      "deps": [
+        "T17",
+        "T18"
+      ],
+      "acs": [
+        "AC-03",
+        "AC-14"
+      ],
+      "dod": "Following a model session showing the thinking row, a 422 model_limit_reached create shows the notice and keeps the URL, board, log and thinking row.",
+      "files_hint": [
+        "session-service/src/test/java/com/tictactoe/session/page/ModelStartControlsPageTest.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23.md"
+    },
+    {
+      "id": "T25",
+      "title": "Slice-test the worst-case game duration at the worst-case delay (review S1-5)",
+      "layer": "tests",
+      "deps": [
+        "T14"
+      ],
+      "acs": [
+        "AC-07"
+      ],
+      "dod": "A model-vs-model slice where every provider call outlasts its attempt limit finishes within 9 x thinking time + 9 x pace + margin, every model move FALLBACK NO_ANSWER_IN_TIME.",
+      "files_hint": [
+        "session-service/src/test/java/com/tictactoe/session/slice/ModelMoveSliceTest.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23.md"
+    },
+    {
+      "id": "T26",
+      "title": "An interrupt wins over a rejected provider call at shutdown (review S2-2)",
+      "layer": "app",
+      "deps": [
+        "T06"
+      ],
+      "acs": [],
+      "dod": "ModelStrategy.choose throws InterruptedException, not StrategyFailure, when the helper executor rejects the call on an interrupted thread.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/app/ModelStrategy.java",
+        "session-service/src/test/java/com/tictactoe/session/app/ModelStrategyTest.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23.md"
+    },
+    {
+      "id": "T27",
+      "title": "Stop all executors within one shared shutdown deadline and name the one that hangs (review S2-3)",
+      "layer": "wiring",
+      "deps": [
+        "T15"
+      ],
+      "acs": [],
+      "dod": "StopSimulationsFirst waits at most 1 s in total across all executors, then closes the feed; the warning names the executor.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/config/StopSimulationsFirst.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23.md"
+    },
+    {
+      "id": "T28",
+      "title": "Provider-call logs carry sessionId/gameId and a cut call is not logged as NO_CONNECTION (review S2-1)",
+      "layer": "infra",
+      "deps": [
+        "T06",
+        "T07"
+      ],
+      "acs": [],
+      "dod": "The helper-thread call runs with the caller's MDC; an interrupted (cut) call logs no WARN.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/app/ModelStrategy.java",
+        "session-service/src/main/java/com/tictactoe/session/adapters/out/model/TogetherLanguageModel.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23.md"
+    },
+    {
+      "id": "T29",
+      "title": "Cap the provider's 200 body and treat an oversized body as Unexpected (review S2-4)",
+      "layer": "infra",
+      "deps": [
+        "T07"
+      ],
+      "acs": [
+        "AC-10b"
+      ],
+      "dod": "A 200 body over 64 KiB is never buffered whole and yields ModelOutcome.Unexpected.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/adapters/out/model/TogetherLanguageModel.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23.md"
+    },
+    {
+      "id": "T30",
+      "title": "One uniform-random-cell rule: ModelStrategy's fallback uses RandomStrategy.pick (review S2-5)",
+      "layer": "app",
+      "deps": [
+        "T06"
+      ],
+      "acs": [
+        "AC-07"
+      ],
+      "dod": "ModelStrategy's fallback cell comes from RandomStrategy.pick; no duplicate random pick remains.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/app/ModelStrategy.java",
+        "session-service/src/main/java/com/tictactoe/session/domain/strategy/RandomStrategy.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23.md"
     }
   ]
 }
