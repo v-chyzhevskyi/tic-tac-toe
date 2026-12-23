@@ -226,6 +226,22 @@ Errors are RFC 9457 Problem Details. The full contract is in
     now, and released when the session ends or its lease expires.
   - *Retention sweeps:* each instance sweeps on its own timer. With a shared store a sweep runs on
     one instance at a time (a scheduler lock) or is made idempotent.
+- **A thinner session service:** today it issues sessions and also runs every game, with the
+  auto-play loop, strategies, model calls, engine retries, limits and SSE. In production I'd shrink
+  it to issuing and checking a session token (opaque, short-lived, bound to one game). The rest moves
+  out:
+  - a *match runner* holds the auto-play loop, the strategies and the retries to the engine, and
+    claims running games under the lease described above. It is the only service that holds the
+    model provider key and calls the provider;
+  - live moves reach the page from the channel the runner publishes to. The page shows the token,
+    and an edge or stream endpoint relays the moves.
+
+  Why split: the two jobs load the system very differently. Issuing a token is cheap and short. A
+  game is long-lived, waits on I/O and costs money once a model plays. Split, each scales on its
+  own, a slow or failing provider cannot hold up starting a session, and the paid key sits in one
+  place. Why not now: the assignment defines the Game Session Service as the one that "automates
+  moves for both players by coordinating with the Game Engine Service", and at this scale a third
+  service adds deployment and operational cost without a matching gain.
 - **Service discovery:** not needed for two services with one fixed engine URL
   (`ENGINE_BASE_URL`). It earns its keep once the engine runs as several instances that come and
   go; then the platform's DNS-based discovery (or a client-side registry) replaces the static URL.
