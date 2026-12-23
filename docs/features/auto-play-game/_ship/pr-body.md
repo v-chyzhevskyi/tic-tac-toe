@@ -80,8 +80,8 @@ moves to the page over SSE, replaying them on every reconnect. See
 | T29 | 21b94a9 | docs brought in line with the code |
 | T30 | 9fe18f8 | re-review doc follow-ups R-01..R-04 |
 
-Reviews: `docs/features/auto-play-game/_review/review-2026-12-22.md` (F-01..F-14, all resolved) and
-`review-2026-12-22-2.md` (R-01..R-04, docs only, addressed in T30).
+Reviews: two independent rounds, F-01..F-14 (all resolved in T22–T29) and R-01..R-04 (docs only,
+addressed in T30).
 
 Also in this PR, outside the task list:
 - 65ca4aa adds a `justfile` and a README section that lists its recipes:

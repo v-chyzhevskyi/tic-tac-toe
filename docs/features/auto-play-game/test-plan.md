@@ -26,7 +26,7 @@ How each generic level maps onto this repository. Every level runs under the sin
 | E2E-through-UI | A user-story flow driven through the real page in a headless browser against both real services; the script is the flow in `ux-flows.md`. | Same processes as E2E; one browser per suite, a fresh page per test. |
 
 
-> **Not built — owner decision (2026-12-22, `_review/review-2026-12-22.md` F-13).** Three planned tiers never became tasks and are dropped for this take-home; the rows that name them below stay as the original plan:
+> **Not built — owner decision (2026-12-22, at code review).** Three planned tiers never became tasks and are dropped for this take-home; the rows that name them below stay as the original plan:
 > - **Contract** (AC-15 contract row; the "canned engine responses are checked by the contract tier" clause of Integration). Instead: the slice and system tests assert the real wire shapes field by field, and `contracts/api-sync-report.md` reconciles the contract with the code by hand. Risk: DTO drift between the two services is caught only by the system test, not by schema validation.
 > - **E2E-through-UI** (AC-01, AC-05, AC-16, AC-19 rows). Instead: every SCR state is covered by a component test that drives the real `index.html` against a scripted server, and `system-tests/` plays full games across both real services over HTTP and SSE. The real page against both real services is checked by hand with `./run.sh`.
 > - **AC-14b over HTTP** (the AC-14b integration row). Instead: the unit test races identical and different submissions through the real atomic repository many times; the HTTP layer adds no shared state on top of it.
