@@ -610,6 +610,106 @@
         "session-service/src/main/java/com/tictactoe/session/domain/strategy/RandomStrategy.java"
       ],
       "source": "docs/features/llm-players/_review/review-2026-12-23.md"
+    },
+    {
+      "id": "T31",
+      "title": "Page test: an AC-03 language model refusal while following a session leaves SCR-02 unchanged (re-review R1)",
+      "layer": "ui",
+      "deps": [
+        "T24"
+      ],
+      "acs": [
+        "AC-03"
+      ],
+      "dod": "The SCR-02 refusal page test also runs for session.language_model_not_offered (with availableLanguageModels) and session.language_model_not_allowed. For each, the URL, board, log, thinking row and Players line stay unchanged, the stream still applies moves, and the refusal notice shows.",
+      "files_hint": [
+        "session-service/src/test/java/com/tictactoe/session/page/ModelStartControlsPageTest.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23-r2.md"
+    },
+    {
+      "id": "T32",
+      "title": "Make test-plan rows L1, L2, L3 and Prompt content describe the real tests; assert the prompt carries no session id, game id or key (re-review R2)",
+      "layer": "tests",
+      "deps": [
+        "T15",
+        "T16"
+      ],
+      "acs": [
+        "AC-14"
+      ],
+      "dod": "test-plan.md L1/L2/L3 describe ModelPaceSliceTest and ModelLimitSliceTest as they are, with no claim of a p95, held-slot bursts or parallel games they do not run. A slice test asserts that no provider request body in the stub journal contains the session id, the game id or the key.",
+      "files_hint": [
+        "docs/features/llm-players/test-plan.md",
+        "session-service/src/test/java/com/tictactoe/session/slice/ModelMoveSliceTest.java",
+        "session-service/src/test/java/com/tictactoe/session/slice/SliceTestSupport.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23-r2.md"
+    },
+    {
+      "id": "T33",
+      "title": "Bring the worst-case-duration slice test under ~10 s with 1 s budgets so the suite stays within 3 min (re-review R3)",
+      "layer": "tests",
+      "deps": [
+        "T25"
+      ],
+      "acs": [
+        "AC-07"
+      ],
+      "dod": "ModelMoveSliceTest.WorstCase runs with model.thinking-time=1s and model.attempt-limit=1s and a provider delay longer than the attempt limit. It still asserts every model move is FALLBACK NO_ANSWER_IN_TIME and the game ends within 9 x thinking time + 9 x pace + margin, and it takes ≤ 10 s.",
+      "files_hint": [
+        "session-service/src/test/java/com/tictactoe/session/slice/ModelMoveSliceTest.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23-r2.md"
+    },
+    {
+      "id": "T34",
+      "title": "Pin the provider-body cap at exactly 65 536 vs 65 537 bytes (re-review N1)",
+      "layer": "infra",
+      "deps": [
+        "T29"
+      ],
+      "acs": [
+        "AC-10b"
+      ],
+      "dod": "TogetherLanguageModelTest sends a valid 200 body of exactly 65 536 bytes (accepted) and one of 65 537 bytes (Unexpected).",
+      "files_hint": [
+        "session-service/src/test/java/com/tictactoe/session/adapters/out/model/TogetherLanguageModelTest.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23-r2.md"
+    },
+    {
+      "id": "T35",
+      "title": "The cut-call test asserts the returned Temporary(TIMED_OUT), not only the absent WARN (re-review N2)",
+      "layer": "infra",
+      "deps": [
+        "T28"
+      ],
+      "acs": [
+        "AC-10"
+      ],
+      "dod": "The interrupted-call test captures what ask returns and asserts Temporary(TIMED_OUT), as well as the absence of a \"Model provider call failed\" WARN.",
+      "files_hint": [
+        "session-service/src/test/java/com/tictactoe/session/adapters/out/model/TogetherLanguageModelTest.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23-r2.md"
+    },
+    {
+      "id": "T36",
+      "title": "A model_unavailable refusal while following leaves SCR-02 status as it was (re-review N3)",
+      "layer": "ui",
+      "deps": [
+        "T24"
+      ],
+      "acs": [
+        "AC-13"
+      ],
+      "dod": "After a session.model_unavailable refusal while following, #status shows what it showed before the Start, not \"Loading strategies…\". A page test covers it.",
+      "files_hint": [
+        "session-service/src/main/resources/static/index.html",
+        "session-service/src/test/java/com/tictactoe/session/page/ModelStartControlsPageTest.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23-r2.md"
     }
   ]
 }
