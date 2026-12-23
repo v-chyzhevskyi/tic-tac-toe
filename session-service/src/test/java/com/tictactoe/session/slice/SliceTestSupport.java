@@ -2,11 +2,14 @@ package com.tictactoe.session.slice;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.any;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.client.WireMock;
+import com.tictactoe.session.SentinelKey;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -28,24 +31,41 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Session slice fixture: the real session service (EngineClient, RetryBudget, SimulationRunner,
- * SSE) against a WireMock engine, at a 0.5 s pace, with an SSE reader.
+ * SSE) against a WireMock engine and a loopback stub provider, at a 0.5 s pace, with an SSE reader.
+ * Every context gets the model settings explicitly (ADR-0007): a generated sentinel key and the
+ * stub's loopback URL, so a key in the environment never changes a result. A no-key test overrides
+ * {@code model.api-key} with an empty value in its own {@code @DynamicPropertySource}.
  */
 abstract class SliceTestSupport {
 
   static final StubEngine STUB = new StubEngine();
   static final WireMockServer ENGINE = new WireMockServer(options().dynamicPort().extensions(STUB));
 
+  static final SentinelKey KEY = SentinelKey.generate();
+  static final StubProvider PROVIDER_STUB = new StubProvider();
+  static final WireMockServer PROVIDER =
+      new WireMockServer(options().dynamicPort().extensions(PROVIDER_STUB));
+
   static {
     ENGINE.start();
     ENGINE.stubFor(
         any(urlPathMatching("/api/v1/games.*"))
             .willReturn(aResponse().withTransformers(StubEngine.NAME)));
+    PROVIDER.start();
+    PROVIDER.stubFor(
+        WireMock.post(urlPathEqualTo(StubProvider.PATH))
+            .willReturn(aResponse().withTransformers(StubProvider.NAME)));
   }
 
   @DynamicPropertySource
   static void engineUrl(DynamicPropertyRegistry registry) {
     registry.add("engine.base-url", ENGINE::baseUrl);
     registry.add("simulation.pace", () -> "500ms");
+    registry.add("model.base-url", PROVIDER::baseUrl);
+    registry.add("model.api-key", KEY::value);
+    registry.add("model.offered[0]", () -> "test/model-a");
+    registry.add("model.offered[1]", () -> "test/model-b");
+    registry.add("model.default", () -> "test/model-a");
   }
 
   @Value("${local.server.port}")
@@ -55,8 +75,9 @@ abstract class SliceTestSupport {
   final JsonMapper json = JsonMapper.builder().build();
 
   @BeforeEach
-  void resetEngine() {
+  void resetStubs() {
     STUB.reset();
+    PROVIDER_STUB.reset();
   }
 
   /** One received SSE event. */
