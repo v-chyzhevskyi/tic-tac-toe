@@ -452,22 +452,30 @@ Each §1 goal expanded into testable scenarios. Every number is quoted verbatim 
 
 ## 11. Risks and technical debt
 
-<!-- 🎯 Why: ⭐ collects EVERYTHING that can break — not only the technical. Without §11 risks get
-     discussed at standups and lost; debt lives only in the head of whoever accepted it.
-     📋 Write: a risk/debt table — severity — mitigation — owner. Accepted debt in its own block.
-     📌 The first risk is often a product risk, not a technical one. That's normal. -->
+<!-- Severity literals: Low / Medium / High for regular risks; "Open question" for rows created by a Save-as-OQ resolution or carried from an earlier spec. -->
 
-<!-- Severity literals: Low / Medium / High for regular risks; "Open question" for rows created by
-     a Save-as-OQ resolution during the Socratic walk (see references/socratic.md). -->
+Spec §8's four open questions are all closed by this SAD: OQ-1 in §10 R-1, OQ-2 and OQ-3 in §2, OQ-4 in ADR-0003. No decision in the walk was deferred.
 
 | Risk / debt | Severity | Mitigation | Owner |
 |---|---|---|---|
-| <e.g. Worker lag may reach hours during a downstream outage> | Medium | <alert >10 min, on-call playbook, retry backoff> | <DevOps> |
-| <e.g. No event-schema versioning in v1> | Medium | <ADR-NNNN planned for v2, tolerate unknown fields> | <Backend> |
-| Open architectural decision: <decision-headline> | Open question | Resolve before <stage trigger or YYYY-MM-DD>; <inline rationale from the Save-as-OQ> | <owner> |
+| Together removes or reprices an offered language model (its prices are undated), so the shipped default list goes stale | Medium | The list is configuration (§2, §8). A model the key cannot use errors the session with "the chosen language model is not available to this key" (ADR-0004), never a silent random game. The owner's KPI run checks the list before submission. The README explains how to replace it | candidate (take-home author) |
+| The default model often needs more than the 5 s attempt limit, so moves fall back and the KPI "≥ 80% model" (spec §7) is missed | Medium | §10 R-1 and the KPI run measure it. The levers are configuration only: the attempt limit (1–10 s, ADR-0003) and the default model (§2) | candidate (take-home author) |
+| **Brownfield gotcha:** `SimulationRunner.run` today ends the session as "the game engine is unavailable" on any `RuntimeException`, so a fault in a strategy would read as an engine failure (breaks AC-10) | Medium | One `tasks` item: the model strategy turns its own faults into `StrategyFailure("the model strategy failed")` (ADR-0002), the loop maps `StrategyFailure` before the generic catch, and a slice test injects a strategy fault | candidate (take-home author) |
+| ADR-0004 classifies by HTTP status alone, while the spec §1 research note says "a status alone is not enough" in general | Low | Together documents a distinct status for every class this feature needs, and leaves `type` / `code` undocumented (§2). One table, one slice test per row. A change by Together stays inside one adapter method | candidate (take-home author) |
+| A request cut at the attempt limit or the deadline may still be processed and billed by the provider | Low | Spend stays capped: ≤ 27 calls per game, ≤ 5 model games at once (spec §6.1). The README advises the operator to set a spend cap with the provider as well | candidate (take-home author) |
+| A wrong `model.base-url` also yields 404, which the page reports as "the chosen language model is not available to this key" | Low | The base URL is operator configuration with a correct default. The README names this case | candidate (take-home author) |
+| An operator adds a model without structured-output support. It may answer 400, which errors the session as "the model provider failed unexpectedly" | Low | The README, next to `model.offered`, says every offered model must support structured output (ADR-0005) | candidate (take-home author) |
+| **Brownfield gotcha:** test fixtures assume today's catalog (`PageTestBase.CATALOG` is `{"strategies":["random","rule-based"]}`), and `SliceTestSupport` stubs only the engine | Low | `tasks` items extend the page fixtures with the model availability and offered list, and add a provider WireMock plus the loopback guard to the shared slice support (ADR-0007) | candidate (take-home author) |
+| The key sits in the operator's shell environment and possibly their shell history | Low | Accepted for a local demo (spec §6.1 scope). The README suggests `read -s MODEL_PROVIDER_KEY` and an env file outside the repo | candidate (take-home author) |
+| The page now waits on two more SSE fields and a richer strategies response, so a mismatch between `index.html` and the DTOs could pass every backend test | Low | Page component tests against the scripted server cover every new state (§10 QG-3). The `api` stage writes one contract both sides follow | candidate (take-home author) |
+| `docs/architecture-map.md` is still in `greenfield-bootstrap` mode and reflects a pre-scaffold commit (`4f87a86`) | Low | Re-run `/sdd:survey` after this feature lands, so later features cite real files | candidate (take-home author) |
+| Open question (carried from auto-play-game spec §8 OQ-1): the submission deadline, and so the time available for polish | Open question | Resolve before `tasks`. The working assumption of about one week sets how much optional polish (README depth, page styling of the origin column) the breakdown includes | candidate (take-home author) |
 
 **Accepted debt (acceptable in v1, plan to fix later):**
-- <e.g. the entity is immutable / unversioned — OK for v1, may need audit versioning in v2>
+- The thinking state is derived on the page (ADR-0006). It also covers the remainder of the pace and any engine retries after the model has answered.
+- No check of the key or the offered models before a game (spec §3 non-goal). A refused key or an unavailable model shows up on the first model move.
+- No metrics backend: the KPI run reads attempts and thinking times from the session details (§7).
+- One model provider only (spec §3). The `LanguageModel` port keeps a second one to a new adapter, but nothing is built for it.
 
 ## 12. Glossary
 
