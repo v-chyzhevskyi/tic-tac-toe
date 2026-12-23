@@ -33,7 +33,7 @@
 | T26 | An interrupt wins over a rejected provider call at shutdown (review S2-2) | app | candidate (take-home author) | S | T06 | done |
 | T27 | Stop all executors within one shared shutdown deadline and name the one that hangs (review S2-3) | wiring | candidate (take-home author) | S | T15 | done |
 | T28 | Provider-call logs carry sessionId/gameId and a cut call is not logged as NO_CONNECTION (review S2-1) | infra | candidate (take-home author) | S | T06, T07 | done |
-| T29 | Cap the provider's 200 body and treat an oversized body as Unexpected (review S2-4) | infra | candidate (take-home author) | S | T07 | todo |
+| T29 | Cap the provider's 200 body and treat an oversized body as Unexpected (review S2-4) | infra | candidate (take-home author) | S | T07 | done |
 | T30 | One uniform-random-cell rule: ModelStrategy's fallback uses RandomStrategy.pick (review S2-5) | app | candidate (take-home author) | S | T06 | todo |
 
 **Total:** 30 tasks (T21–T30: review follow-ups from `_review/review-2026-12-23.md`), ~21 person-days (S ≈ 0.5 d, M ≈ 1 d).

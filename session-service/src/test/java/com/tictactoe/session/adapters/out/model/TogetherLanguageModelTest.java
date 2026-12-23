@@ -176,6 +176,21 @@ class TogetherLanguageModelTest {
   }
 
   @Test
+  void aTwoHundredBodyOverSixtyFourKibIsUnexpectedEvenWhenItIsAChatCompletion() {
+    replyWith(200, completion("\"" + "x".repeat(64 * 1024) + "\""));
+
+    assertThat(client.ask(MODEL, PROMPT)).isEqualTo(new ModelOutcome.Unexpected());
+  }
+
+  @Test
+  void aTwoHundredBodyJustUnderTheCapIsStillRead() {
+    String padding = " ".repeat(60 * 1024); // JSON whitespace: the completion stays valid
+    replyWith(200, padding + completion("\"{\\\"cell\\\": 5}\""));
+
+    assertThat(client.ask(MODEL, PROMPT)).isEqualTo(new ModelOutcome.Answer("{\"cell\": 5}"));
+  }
+
+  @Test
   void aCallCutByItsWaiterIsNotLoggedAsAConnectionFailure(CapturedOutput output) throws Exception {
     provider.stubFor(
         post(PATH)

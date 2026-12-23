@@ -37,6 +37,12 @@ public class TogetherLanguageModel implements LanguageModel {
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final int MAX_TOKENS = 64;
 
+  /**
+   * A completion of {@link #MAX_TOKENS} tokens is a few hundred bytes; a 200 body larger than this
+   * is untrusted output that is never buffered whole (sad §8).
+   */
+  static final int MAX_BODY_BYTES = 64 * 1024;
+
   private final RestClient http;
   private final ApiKey key;
 
@@ -75,7 +81,12 @@ public class TogetherLanguageModel implements LanguageModel {
           .exchange((request, response) -> {
             int status = response.getStatusCode().value();
             if (status == 200) {
-              return readCompletion(response.getBody().readAllBytes());
+              byte[] bytes = response.getBody().readNBytes(MAX_BODY_BYTES + 1);
+              if (bytes.length > MAX_BODY_BYTES) {
+                log.warn("Model provider answered 200 with a body over {} bytes", MAX_BODY_BYTES);
+                return new ModelOutcome.Unexpected();
+              }
+              return readCompletion(bytes);
             }
             return byStatus(status);
           });
