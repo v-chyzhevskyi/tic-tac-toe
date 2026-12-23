@@ -35,11 +35,13 @@
 | T28 | Provider-call logs carry sessionId/gameId and a cut call is not logged as NO_CONNECTION (review S2-1) | infra | candidate (take-home author) | S | T06, T07 | done |
 | T29 | Cap the provider's 200 body and treat an oversized body as Unexpected (review S2-4) | infra | candidate (take-home author) | S | T07 | done |
 | T30 | One uniform-random-cell rule: ModelStrategy's fallback uses RandomStrategy.pick (review S2-5) | app | candidate (take-home author) | S | T06 | done |
-| T31 | Page test: an AC-03 language model refusal while following a session leaves SCR-02 unchanged (re-review R1) | ui | candidate (take-home author) | S | T24 | todo |
-| T32 | Make test-plan rows L1, L2, L3 and Prompt content describe the real tests; assert the prompt carries no session id, game id or key (re-review R2) | tests | candidate (take-home author) | S | T15, T16 | todo |
-| T33 | Bring the worst-case-duration slice test under ~10 s with 1 s budgets so the suite stays within 3 min (re-review R3) | tests | candidate (take-home author) | S | T25 | todo |
-| T34 | Pin the provider-body cap at exactly 65 536 vs 65 537 bytes (re-review N1) | infra | candidate (take-home author) | S | T29 | todo |
-| T35 | The cut-call test asserts the returned Temporary(TIMED_OUT), not only the absent WARN (re-review N2) | infra | candidate (take-home author) | S | T28 | todo |
-| T36 | A model_unavailable refusal while following leaves SCR-02 status as it was (re-review N3) | ui | candidate (take-home author) | S | T24 | todo |
+| T31 | Page test: an AC-03 language model refusal while following a session leaves SCR-02 unchanged (re-review R1) | ui | candidate (take-home author) | S | T24 | done |
+| T32 | Make test-plan rows L1, L2, L3 and Prompt content describe the real tests; assert the prompt carries no session id, game id or key (re-review R2) | tests | candidate (take-home author) | S | T15, T16 | done |
+| T33 | Bring the worst-case-duration slice test under ~10 s with 1 s budgets so the suite stays within 3 min (re-review R3) | tests | candidate (take-home author) | S | T25 | done |
+| T34 | Pin the provider-body cap at exactly 65 536 vs 65 537 bytes (re-review N1) | infra | candidate (take-home author) | S | T29 | done |
+| T35 | The cut-call test asserts the returned Temporary(TIMED_OUT), not only the absent WARN (re-review N2) | infra | candidate (take-home author) | S | T28 | done |
+| T36 | A model_unavailable refusal while following leaves SCR-02 status as it was (re-review N3) | ui | candidate (take-home author) | S | T24 | done |
+| T37 | Bring the full gate back within the spec §6 3-minute suite budget: 1 s model budgets and shorter engine-failure deadlines in slices (re-review R3-1) | tests | candidate (take-home author) | S | T33 | todo |
+| T38 | Fix two test-plan wording slips from T32: "e2e and e2e" and the L2 "random-only create" (re-review R3-2, R3-3) | tests | candidate (take-home author) | S | T32 | todo |
 
-**Total:** 36 tasks (T21–T30: review follow-ups from `_review/review-2026-12-23.md`; T31–T36: from `_review/review-2026-12-23-r2.md`), ~24 person-days (S ≈ 0.5 d, M ≈ 1 d).
+**Total:** 38 tasks (T21–T30: review follow-ups from `_review/review-2026-12-23.md`; T31–T36: from `_review/review-2026-12-23-r2.md`; T37–T38: from `_review/review-2026-12-23-r3.md`), ~25 person-days (S ≈ 0.5 d, M ≈ 1 d).

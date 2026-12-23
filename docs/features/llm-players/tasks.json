@@ -710,6 +710,47 @@
         "session-service/src/test/java/com/tictactoe/session/page/ModelStartControlsPageTest.java"
       ],
       "source": "docs/features/llm-players/_review/review-2026-12-23-r2.md"
+    },
+    {
+      "id": "T37",
+      "title": "Bring the full gate back within the spec §6 3-minute suite budget with 1 s model budgets and shorter engine-failure deadlines in slices (re-review R3-1)",
+      "layer": "tests",
+      "deps": [
+        "T33"
+      ],
+      "acs": [
+        "AC-05",
+        "AC-07",
+        "AC-08",
+        "AC-09",
+        "AC-10",
+        "AC-10b",
+        "AC-11"
+      ],
+      "dod": "Model slices (ProviderFailureSliceTest and every other slice that inherits model.thinking-time=2s from SliceTestSupport) run at 1 s thinking and attempt budgets, and EngineFailureSliceTest runs with shortened test-only engine retry and backoff deadlines. Production defaults are unchanged. Every assertion still checks the same outcome, and none is weakened or deleted. A fresh `./gradlew spotlessCheck compileTestJava test --rerun-tasks` completes with summed test time ≤ 180 s and leaves margin for a slower CI machine. Record the measured time in the commit message. If the budget cannot be met without weakening a test, stop and ask the owner; moving a tier out of the PR run (test-plan.md Budget) is an owner decision.",
+      "files_hint": [
+        "session-service/src/test/java/com/tictactoe/session/slice/SliceTestSupport.java",
+        "session-service/src/test/java/com/tictactoe/session/slice/ProviderFailureSliceTest.java",
+        "session-service/src/test/java/com/tictactoe/session/slice/EngineFailureSliceTest.java",
+        "session-service/src/test/java/com/tictactoe/session/slice/ModelMoveSliceTest.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23-r3.md"
+    },
+    {
+      "id": "T38",
+      "title": "Fix two test-plan wording slips from T32: \"e2e and e2e\" and the L2 \"random-only create\" (re-review R3-2, R3-3)",
+      "layer": "tests",
+      "deps": [
+        "T32"
+      ],
+      "acs": [
+        "AC-14"
+      ],
+      "dod": "test-plan.md line 119 reads \"so the default pace runs only in e2e\". Row L2 (line 134) says \"a create without a model player afterwards is accepted\" in place of \"a random-only create afterwards is accepted\", in both scenarios (a) and (b), matching ModelLimitSliceTest.java:44,73. No other change.",
+      "files_hint": [
+        "docs/features/llm-players/test-plan.md"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23-r3.md"
     }
   ]
 }
