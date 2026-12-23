@@ -5,7 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /** SCR-01 with the model strategy: language model pickers, the no-key state and four refusals. */
 class ModelStartControlsPageTest extends PageTestBase {
@@ -205,8 +209,38 @@ class ModelStartControlsPageTest extends PageTestBase {
     assertThat(page).not().hasURL(Pattern.compile(".*session=.*"));
   }
 
-  @Test
-  void aModelLimitRefusalWhileFollowingLeavesTheFollowedSessionUntouched() throws Exception {
+  static Stream<Arguments> refusalsWhileFollowing() {
+    return Stream.of(
+        Arguments.of(
+            "session.model_limit_reached",
+            problem(
+                422,
+                "session.model_limit_reached",
+                "Too many games with a language model are running. Try again shortly."),
+            "Too many games with a language model are running. Try again shortly."),
+        Arguments.of(
+            "session.language_model_not_offered",
+            "{\"type\":\"urn:tictactoe:problem:language-model-not-offered\","
+                + "\"title\":\"Language model not offered\",\"status\":422,"
+                + "\"detail\":\"Choose an offered language model for each model player. Offered:"
+                + " test/model-c, test/model-b.\",\"code\":\"session.language_model_not_offered\","
+                + "\"availableLanguageModels\":[\"test/model-c\",\"test/model-b\"]}",
+            "Choose an offered language model for each model player. Offered: test/model-c,"
+                + " test/model-b."),
+        Arguments.of(
+            "session.language_model_not_allowed",
+            problem(
+                422,
+                "session.language_model_not_allowed",
+                "A language model can be chosen only with the model strategy."),
+            "A language model can be chosen only with the model strategy."));
+  }
+
+  /** AC-03, AC-14 on SCR-02: a refused Start never touches the session being followed. */
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("refusalsWhileFollowing")
+  void aModelRefusalWhileFollowingLeavesTheFollowedSessionUntouched(
+      String code, String problemBody, String notice) throws Exception {
     server.answer("GET", "/api/v1/strategies", 200, CATALOG_WITH_KEY);
     server.answer(
         "GET",
@@ -218,21 +252,14 @@ class ModelStartControlsPageTest extends PageTestBase {
     stream.move(1, "X", 1, 1, "IN_PROGRESS", model(1, 1_200));
     stream.move(2, "O", 0, 0, "IN_PROGRESS", strategyOrigin());
     assertThat(page.locator("#moves li").last()).hasText("#3 X is thinking…");
-    server.answer(
-        "POST",
-        "/api/v1/sessions",
-        422,
-        problem(
-            422,
-            "session.model_limit_reached",
-            "Too many games with a language model are running. Try again shortly."));
+    server.answer("POST", "/api/v1/sessions", 422, problemBody);
     page.locator("#strategyX").selectOption("model");
     page.locator("#languageModelX").selectOption("test/model-a");
 
     startButton().click();
 
-    assertThat(page.locator("#start-notice"))
-        .hasText("Too many games with a language model are running. Try again shortly.");
+    assertThat(page.locator("#start-notice")).hasText(notice);
+    assertThat(startButton()).isEnabled();
     assertThat(page).hasURL(Pattern.compile(".*\\?session=" + S1));
     assertThat(cell(1, 1)).hasText("X");
     assertThat(cell(0, 0)).hasText("O");
@@ -244,6 +271,10 @@ class ModelStartControlsPageTest extends PageTestBase {
               "#3 X is thinking…"
             });
     assertThat(page.locator("#players-line")).hasText("Players: X model (test/model-a) · O random");
+    if (code.equals("session.language_model_not_offered")) {
+      assertThat(page.locator("#languageModelX option"))
+          .hasText(new String[] {"test/model-c", "test/model-b"});
+    }
     stream.move(3, "X", 2, 2, "IN_PROGRESS", model(1, 900));
     assertThat(cell(2, 2)).hasText("X");
   }
