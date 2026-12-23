@@ -72,6 +72,34 @@ abstract class PageTestBase {
         .formatted(id, state);
   }
 
+  /** Session details with each player's strategy and language model (null for none). */
+  static String session(String id, String state, String sx, String lmx, String so, String lmo) {
+    return ("{\"id\":\"%s\",\"strategyX\":\"%s\",\"languageModelX\":%s,\"strategyO\":\"%s\","
+            + "\"languageModelO\":%s,\"state\":\"%s\",\"gameId\":null,\"board\":[\"EMPTY\",\"EMPTY\","
+            + "\"EMPTY\",\"EMPTY\",\"EMPTY\",\"EMPTY\",\"EMPTY\",\"EMPTY\",\"EMPTY\"],"
+            + "\"gameStatus\":\"IN_PROGRESS\",\"winner\":null,\"winningLine\":null,\"moves\":[],"
+            + "\"error\":null}")
+        .formatted(id, sx, quoted(lmx), so, quoted(lmo), state);
+  }
+
+  private static String quoted(String value) {
+    return value == null ? "null" : "\"" + value + "\"";
+  }
+
+  static String strategyOrigin() {
+    return "{\"kind\":\"STRATEGY\",\"attempts\":null,\"thinkingTimeMs\":null,\"fallbackReason\":null}";
+  }
+
+  static String model(int attempts, long thinkingTimeMs) {
+    return "{\"kind\":\"MODEL\",\"attempts\":%d,\"thinkingTimeMs\":%d,\"fallbackReason\":null}"
+        .formatted(attempts, thinkingTimeMs);
+  }
+
+  static String fallback(int attempts, long thinkingTimeMs, String reason) {
+    return "{\"kind\":\"FALLBACK\",\"attempts\":%d,\"thinkingTimeMs\":%d,\"fallbackReason\":\"%s\"}"
+        .formatted(attempts, thinkingTimeMs, reason);
+  }
+
   static String problem(int status, String code, String detail) {
     return "{\"type\":\"urn:tictactoe:problem:x\",\"title\":\"t\",\"status\":%d,\"detail\":\"%s\",\"code\":\"%s\"}"
         .formatted(status, detail, code);

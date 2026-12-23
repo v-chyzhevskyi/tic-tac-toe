@@ -18,6 +18,9 @@
       --error-border: #dc2626;
       --info-bg: #eff6ff;
       --info-border: #2563eb;
+      --warn-bg: #fffbeb;
+      --warn-border: #d97706;
+      --warn-fg: #92400e;
       --cell-size: 96px;
     }
     * { box-sizing: border-box; }
@@ -54,6 +57,13 @@
     .moves ol { margin: 0; padding: 0; list-style: none; min-width: 12rem; }
     .moves li { padding: 0.1rem 0; font-variant-numeric: tabular-nums; }
     .moves li.placeholder { color: var(--muted); }
+    .origin-tag {
+      display: inline-block; margin-left: 0.4rem; padding: 0 0.4rem; border-radius: 4px;
+      border: 1px solid; font-size: 0.8rem;
+    }
+    .origin-tag--strategy { color: var(--muted); border-color: var(--cell-border); }
+    .origin-tag--model { color: var(--accent); border-color: var(--info-border); background: var(--info-bg); }
+    .origin-tag--fallback { color: var(--warn-fg); border-color: var(--warn-border); background: var(--warn-bg); }
     .status { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; }
     .status-line { color: var(--muted); min-height: 1.5em; }
   </style>
@@ -103,6 +113,7 @@
 
   <div class="status" id="status-panel">
     <div id="status" class="status-line">Loading strategies…</div>
+    <div id="players-line" class="status-line" hidden></div>
     <div id="game-line" class="status-line" hidden></div>
     <div id="sim-line" class="status-line" hidden></div>
     <div id="conn-line" class="status-line" hidden></div>
@@ -279,7 +290,7 @@
         }
         // The link names a session only once it is both created and started.
         history.replaceState(null, "", "?session=" + encodeURIComponent(session.id));
-        followSession(session.id);
+        followSession(session.id, playersOf(session));
       } catch (e) {
         show(el("start-notice"), "Couldn't start the game.");
       } finally {
@@ -296,6 +307,77 @@
     let source = null;
     let drawn = new Set();
     let opened = false;
+    // Each player's strategy and language model, or null when the page cannot know them.
+    let players = null;
+    let lastGameStatus = "IN_PROGRESS";
+    let ended = false;
+
+    const FALLBACK_WORDING = {
+      NO_USABLE_ANSWER: "no usable answer",
+      NO_ANSWER_IN_TIME: "no answer in time",
+      PROVIDER_TEMPORARILY_UNAVAILABLE: "the model provider was temporarily unavailable",
+    };
+
+    function attemptsText(n) {
+      return n + (n === 1 ? " attempt" : " attempts");
+    }
+
+    function secondsText(ms) {
+      return (ms / 1000).toFixed(1) + " s";
+    }
+
+    /** The OriginTag of a move: the system's own wording only (AC-04, AC-16). */
+    function originTag(origin) {
+      const tag = document.createElement("span");
+      const kind = origin.kind.toLowerCase();
+      tag.className = "origin-tag origin-tag--" + kind;
+      if (origin.kind === "STRATEGY") {
+        tag.textContent = "strategy";
+      } else {
+        const parts = [kind, attemptsText(origin.attempts), secondsText(origin.thinkingTimeMs)];
+        if (origin.kind === "FALLBACK") {
+          parts.push(FALLBACK_WORDING[origin.fallbackReason] || "");
+        }
+        tag.textContent = parts.join(" · ");
+      }
+      return tag;
+    }
+
+    function playersOf(session) {
+      return {
+        X: { strategy: session.strategyX, model: session.languageModelX || null },
+        O: { strategy: session.strategyO, model: session.languageModelO || null },
+      };
+    }
+
+    function describePlayer(player) {
+      return player.model ? player.strategy + " (" + player.model + ")" : player.strategy;
+    }
+
+    function setPlayers(known) {
+      players = known;
+      show(el("players-line"), "Players: X " + describePlayer(known.X) + " · O " + describePlayer(known.O));
+      renderPending();
+    }
+
+    /** The player to move, iff it is a model player still to move in a running game (AC-17). */
+    function thinkingPlayer() {
+      if (players === null || ended || lastGameStatus !== "IN_PROGRESS") return null;
+      const next = drawn.size % 2 === 0 ? "X" : "O";
+      return players[next].strategy === "model" ? next : null;
+    }
+
+    /** Recomputes the last MoveLog row: "#N P is thinking…", the waiting line, or nothing. */
+    function renderPending() {
+      const log = el("moves");
+      log.querySelectorAll(".placeholder").forEach((li) => li.remove());
+      const thinking = thinkingPlayer();
+      if (thinking !== null) {
+        log.append(placeholder("#" + (drawn.size + 1) + " " + thinking + " is thinking…"));
+      } else if (drawn.size === 0 && !ended) {
+        log.append(placeholder("Waiting for the first move…"));
+      }
+    }
 
     function following() {
       return followedId !== null;
@@ -309,22 +391,26 @@
 
     function resetGameView() {
       drawn = new Set();
+      players = null;
+      lastGameStatus = "IN_PROGRESS";
+      ended = false;
       cells.forEach((cell) => {
         cell.textContent = "";
         cell.classList.remove("cell--win");
       });
-      el("moves").replaceChildren(placeholder());
+      el("moves").replaceChildren(placeholder("Waiting for the first move…"));
       el("moves-panel").hidden = false;
       hide(el("session-notice"));
+      hide(el("players-line"));
       hide(el("game-line"));
       hide(el("sim-line"));
       hide(el("conn-line"));
     }
 
-    function placeholder() {
+    function placeholder(text) {
       const li = document.createElement("li");
       li.className = "placeholder";
-      li.textContent = "Waiting for the first move…";
+      li.textContent = text;
       return li;
     }
 
@@ -332,11 +418,14 @@
       if (drawn.has(move.seq)) return;
       drawn.add(move.seq);
       cells[move.cell.row * 3 + move.cell.col].textContent = move.player;
-      el("moves").querySelector(".placeholder")?.remove();
+      el("moves").querySelectorAll(".placeholder").forEach((row) => row.remove());
       const li = document.createElement("li");
       li.textContent =
         "#" + move.seq + " " + move.player + " → row " + (move.cell.row + 1) + ", col " + (move.cell.col + 1);
+      if (move.origin) li.append(" ", originTag(move.origin));
       el("moves").append(li);
+      lastGameStatus = move.gameStatus;
+      renderPending();
       // On a winning move the mover is the winner; `finished` confirms it a moment later.
       show(el("game-line"), "Game: " + gameText(move.gameStatus, move.player));
     }
@@ -345,6 +434,8 @@
       (result.winningLine || []).forEach((c) => cells[c.row * 3 + c.col].classList.add("cell--win"));
       show(el("game-line"), "Game: " + gameText(result.gameStatus, result.winner));
       show(el("sim-line"), "Simulation: finished");
+      ended = true;
+      renderPending();
       stopFollowingStream();
     }
 
@@ -357,7 +448,23 @@
     function failSession(reason) {
       show(el("session-notice"), reason.message);
       show(el("sim-line"), "Simulation: errored"); // the Game line keeps the engine's last status
+      ended = true;
+      renderPending();
       stopFollowingStream();
+    }
+
+    async function loadPlayers(id) {
+      try {
+        const response = await fetch("/api/v1/sessions/" + encodeURIComponent(id));
+        if (followedId !== id) return;
+        if (response.status === 404) {
+          showUnavailable();
+        } else if (response.ok) {
+          setPlayers(playersOf(await response.json()));
+        }
+      } catch (e) {
+        // No Players line and no thinking row; the stream still drives the board.
+      }
     }
 
     // SCR-03: one view for every unknown, mistyped or expired id. It echoes nothing.
@@ -385,11 +492,21 @@
       loadStrategies();
     }
 
-    function followSession(id) {
+    /**
+     * Follows a session's stream. The players come from the create response after the page's own
+     * Start, or else from the session details, read alongside the stream: a 404 there is SCR-03;
+     * any other failure only leaves out the Players line and the thinking row.
+     */
+    function followSession(id, knownPlayers) {
       stopFollowingStream();
       followedId = id;
       opened = false;
       resetGameView();
+      if (knownPlayers) {
+        setPlayers(knownPlayers);
+      } else {
+        loadPlayers(id);
+      }
       show(el("status"), "Connecting…");
       const stream = new EventSource("/api/v1/sessions/" + encodeURIComponent(id) + "/events");
       source = stream;
