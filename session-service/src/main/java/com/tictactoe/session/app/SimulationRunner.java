@@ -3,12 +3,13 @@ package com.tictactoe.session.app;
 import com.tictactoe.session.domain.Cell;
 import com.tictactoe.session.domain.Confirmation;
 import com.tictactoe.session.domain.ErrorReason;
-import com.tictactoe.session.domain.MoveOrigin;
 import com.tictactoe.session.domain.Player;
 import com.tictactoe.session.domain.RetryBudget;
 import com.tictactoe.session.domain.Session;
+import com.tictactoe.session.domain.strategy.ProposedMove;
 import com.tictactoe.session.domain.strategy.Strategy;
 import com.tictactoe.session.domain.strategy.StrategyCatalog;
+import com.tictactoe.session.domain.strategy.StrategyFailure;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -22,9 +23,10 @@ import org.slf4j.MDC;
 
 /**
  * Plays each started session's game on its own (virtual) thread (ADR-0004): create the game in the
- * engine, then for each move ask the player's strategy, submit, record and publish the
- * confirmation, and wait for the pace. Move 1 is played at once; there is no wait after the last
- * move.
+ * engine, then for each move ask the player's strategy, wait what is left of the pace, submit,
+ * record and publish the confirmation with the move's origin. Move 1 is sent at once; there is no
+ * wait after the last move. A {@link StrategyFailure} ends the session with its own reason, never
+ * an engine one (AC-10).
  */
 public class SimulationRunner implements SimulationLauncher {
 
@@ -89,12 +91,22 @@ public class SimulationRunner implements SimulationLauncher {
     MDC.put("gameId", gameId.toString());
     Session session = sessions.update(sessionId, s -> s.attachGame(gameId));
     while (!session.isEnded()) {
-      if (!session.confirmedMoves().isEmpty()) {
-        pacer.pause(pace);
-      }
+      // Asked right after the previous confirmation (or the game's creation): choose, then pause
+      // only what is left of the pace, so thinking time is part of it (AC-17).
+      Instant askedAt = clock.instant();
       int seq = session.confirmedMoves().size() + 1;
       Player player = session.nextPlayer();
-      Cell cell = strategyFor(session, player).choose(session.lastBoard(), player);
+      ProposedMove proposed;
+      try {
+        proposed = strategyFor(session, player).choose(session.lastBoard(), player);
+      } catch (StrategyFailure failure) {
+        end(sessionId, failure.reason());
+        return;
+      }
+      if (seq > 1) {
+        pacer.pause(remainingPace(askedAt));
+      }
+      Cell cell = proposed.cell();
       // The same (seq, cell) is resent on every retry: the strategy is asked once per seq.
       EngineOutcome outcome = withRetry(() -> engine.submitMove(gameId, seq, player, cell));
       if (!(outcome instanceof EngineOutcome.Confirmed(Confirmation confirmation))) {
@@ -106,14 +118,14 @@ public class SimulationRunner implements SimulationLauncher {
               sessionId,
               () ->
                   sessions.update(
-                      sessionId,
-                      s -> s.record(confirmation, MoveOrigin.strategy(), clock.instant())));
+                      sessionId, s -> s.record(confirmation, proposed.origin(), clock.instant())));
       log.info(
-          "Move {} confirmed: {} at ({},{}), confirmedAt={}",
+          "Move {} confirmed: {} at ({},{}), origin={}, confirmedAt={}",
           seq,
           player,
           cell.row(),
           cell.col(),
+          proposed.origin().kind(),
           session.confirmedMoves().getLast().confirmedAt());
     }
     log.info(
@@ -121,6 +133,12 @@ public class SimulationRunner implements SimulationLauncher {
         session.gameStatus(),
         session.winner() == null ? "" : session.winner(),
         Duration.between(session.startedAt(), session.endedAt()));
+  }
+
+  /** The pace minus the time already spent choosing, never below zero. */
+  private Duration remainingPace(Instant askedAt) {
+    Duration remaining = pace.minus(Duration.between(askedAt, clock.instant()));
+    return remaining.isNegative() ? Duration.ZERO : remaining;
   }
 
   /**

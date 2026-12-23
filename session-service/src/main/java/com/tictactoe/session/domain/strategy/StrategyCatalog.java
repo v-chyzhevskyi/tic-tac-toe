@@ -17,6 +17,11 @@ public final class StrategyCatalog {
     strategies.put("rule-based", new RuleBasedStrategy());
   }
 
+  /** The given strategies under their names, in the map's order. */
+  public StrategyCatalog(Map<String, Strategy> strategies) {
+    this.strategies.putAll(strategies);
+  }
+
   public List<String> names() {
     return List.copyOf(strategies.keySet());
   }

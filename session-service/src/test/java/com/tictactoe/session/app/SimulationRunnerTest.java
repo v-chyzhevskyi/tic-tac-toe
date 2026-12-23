@@ -3,16 +3,27 @@ package com.tictactoe.session.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tictactoe.session.adapters.out.memory.InMemorySessionRepository;
+import com.tictactoe.session.domain.Board;
+import com.tictactoe.session.domain.ConfirmedMove;
+import com.tictactoe.session.domain.ErrorReason;
 import com.tictactoe.session.domain.GameStatus;
+import com.tictactoe.session.domain.MoveOrigin;
 import com.tictactoe.session.domain.MutableClock;
 import com.tictactoe.session.domain.Player;
 import com.tictactoe.session.domain.RetryBudget;
 import com.tictactoe.session.domain.Session;
 import com.tictactoe.session.domain.SimulationState;
+import com.tictactoe.session.domain.strategy.ProposedMove;
+import com.tictactoe.session.domain.strategy.RuleBasedStrategy;
+import com.tictactoe.session.domain.strategy.Strategy;
 import com.tictactoe.session.domain.strategy.StrategyCatalog;
+import com.tictactoe.session.domain.strategy.StrategyFailure;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -92,6 +103,9 @@ class SimulationRunnerTest {
     assertThat(done.gameStatus()).isEqualTo(engine.applied.getLast().status());
     assertThat(done.lastBoard()).isEqualTo(engine.applied.getLast().board());
     assertThat(done.endedAt()).isNotNull();
+    assertThat(done.confirmedMoves())
+        .extracting(ConfirmedMove::origin)
+        .containsOnly(MoveOrigin.strategy());
   }
 
   @Test
@@ -151,6 +165,167 @@ class SimulationRunnerTest {
     startAndRun("rule-based", "rule-based");
 
     assertThat(repository.activeCount()).isZero();
+  }
+
+  /** A strategy under the name "random", so the pairing stays valid in the catalog. */
+  @org.junit.jupiter.api.Nested
+  class StrategyPort {
+
+    static final Duration SLOW_PACE = Duration.ofSeconds(2);
+
+    final List<Instant> askedAt = new CopyOnWriteArrayList<>();
+
+    SimulationRunner runnerWith(Strategy x) {
+      Map<String, Strategy> strategies = new LinkedHashMap<>();
+      strategies.put("random", x);
+      strategies.put("rule-based", new RuleBasedStrategy());
+      StrategyCatalog catalog = new StrategyCatalog(strategies);
+      return new SimulationRunner(
+          repository,
+          feed,
+          engine,
+          catalog,
+          pacer,
+          clock,
+          Runnable::run,
+          SLOW_PACE,
+          () ->
+              new RetryBudget(
+                  clock,
+                  new Random(5),
+                  Duration.ofSeconds(5),
+                  Duration.ofMillis(100),
+                  Duration.ofSeconds(1),
+                  Duration.ofMillis(1500)));
+    }
+
+    /** Thinks for {@code thinking} on the clock, then takes the first empty cell. */
+    Strategy thinking(Duration thinking) {
+      return (board, me) -> {
+        askedAt.add(clock.instant());
+        clock.advance(thinking);
+        return new ProposedMove(board.emptyCells().getFirst(), MoveOrigin.model(1, thinking));
+      };
+    }
+
+    Session play(Strategy x) {
+      Session session = createSession.execute("random", "rule-based");
+      new StartSimulation(repository, runnerWith(x), clock).execute(session.id());
+      return repository.findById(session.id()).orElseThrow();
+    }
+
+    @Test
+    void theProposedOriginIsRecordedWithTheMove() {
+      Session done = play(thinking(Duration.ofMillis(700)));
+
+      assertThat(done.confirmedMoves().getFirst().origin())
+          .isEqualTo(MoveOrigin.model(1, Duration.ofMillis(700)));
+      assertThat(done.confirmedMoves().get(1).origin()).isEqualTo(MoveOrigin.strategy());
+    }
+
+    @Test
+    void thePauseIsThePaceMinusTheThinkingTime() {
+      play(thinking(Duration.ofMillis(1500)));
+
+      // X thinks 1.5 s before each of its moves after the first; O (rule-based) thinks no time.
+      assertThat(pauses)
+          .isNotEmpty()
+          .allMatch(p -> p.equals(Duration.ofMillis(500)) || p.equals(SLOW_PACE));
+      assertThat(pauses).contains(Duration.ofMillis(500), SLOW_PACE);
+    }
+
+    @Test
+    void thinkingLongerThanThePacePausesNotAtAll() {
+      play(thinking(Duration.ofSeconds(3)));
+
+      assertThat(pauses).contains(Duration.ZERO).noneMatch(Duration::isNegative);
+      assertThat(pauses).doesNotContain(Duration.ofSeconds(3).minus(SLOW_PACE));
+    }
+
+    @Test
+    void moveOneIsNeverPausedAndEachMoveIsAskedRightAfterThePreviousConfirmation() {
+      Session done = play(thinking(Duration.ofMillis(1500)));
+
+      // X's moves are 1, 3, 5, ...: asked right after the game exists, then right after O's move.
+      assertThat(askedAt.getFirst()).isEqualTo(done.startedAt().plusMillis(10));
+      List<ConfirmedMove> moves = done.confirmedMoves();
+      for (int i = 1; i < askedAt.size(); i++) {
+        assertThat(askedAt.get(i)).isEqualTo(moves.get(2 * i - 1).confirmedAt());
+      }
+      assertThat(moves.getFirst().confirmedAt())
+          .isEqualTo(done.startedAt().plusMillis(10 + 1500 + 10));
+    }
+
+    @Test
+    void aStrategyFailureErrorsTheSessionWithItsReasonAndNoEngineCall() {
+      Strategy failing =
+          (board, me) -> {
+            throw new StrategyFailure(ErrorReason.strategyFailed());
+          };
+      Session session = createSession.execute("random", "rule-based");
+      SessionFeedTest.Recorder recorder = follow(session.id());
+
+      new StartSimulation(repository, runnerWith(failing), clock).execute(session.id());
+
+      Session done = repository.findById(session.id()).orElseThrow();
+      assertThat(done.state()).isEqualTo(SimulationState.ERRORED);
+      assertThat(done.error()).isEqualTo(ErrorReason.strategyFailed());
+      assertThat(done.error().kind()).isNotEqualTo(ErrorReason.Kind.ENGINE_UNAVAILABLE);
+      assertThat(engine.submits).isEmpty();
+      assertThat(done.lastBoard()).isEqualTo(Board.empty());
+      assertThat(recorder.events)
+          .containsExactly(new FeedEvent.Errored(ErrorReason.strategyFailed()));
+      assertThat(repository.activeCount()).isZero();
+    }
+
+    @Test
+    void aStrategyFailureMidGameKeepsTheLastConfirmedMove() {
+      Strategy failsOnSecondMove =
+          (board, me) -> {
+            if (board.emptyCells().size() < 9) {
+              throw new StrategyFailure(ErrorReason.providerKeyRefused());
+            }
+            return new ProposedMove(
+                new com.tictactoe.session.domain.Cell(1, 1), MoveOrigin.strategy());
+          };
+
+      Session done = play(failsOnSecondMove);
+
+      assertThat(done.error()).isEqualTo(ErrorReason.providerKeyRefused());
+      assertThat(done.confirmedMoves()).hasSize(2);
+      assertThat(engine.submits).hasSize(2);
+    }
+
+    @Test
+    void anInterruptedStrategyStopsTheLoopWithNoEngineCallAndNoReason() {
+      Strategy interrupted =
+          (board, me) -> {
+            throw new InterruptedException("shutdown");
+          };
+      try {
+        Session done = play(interrupted);
+
+        assertThat(engine.submits).isEmpty();
+        assertThat(done.error()).isNull();
+        assertThat(done.state()).isEqualTo(SimulationState.RUNNING);
+        assertThat(Thread.currentThread().isInterrupted()).isTrue();
+      } finally {
+        Thread.interrupted();
+      }
+    }
+
+    @Test
+    void aRefusedProposedMoveIsNotAskedAgain() {
+      engine.submitScript.add(() ->
+          new EngineOutcome.Refused(
+              "urn:tictactoe:problem:cell-occupied", "That cell is already taken."));
+
+      Session done = play(thinking(Duration.ofMillis(100)));
+
+      assertThat(done.error().kind()).isEqualTo(ErrorReason.Kind.RULE_REFUSED);
+      assertThat(askedAt).hasSize(1);
+      assertThat(engine.submits).hasSize(1);
+    }
   }
 
   @org.junit.jupiter.api.Nested

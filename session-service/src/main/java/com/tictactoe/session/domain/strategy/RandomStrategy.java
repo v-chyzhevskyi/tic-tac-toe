@@ -2,6 +2,7 @@ package com.tictactoe.session.domain.strategy;
 
 import com.tictactoe.session.domain.Board;
 import com.tictactoe.session.domain.Cell;
+import com.tictactoe.session.domain.MoveOrigin;
 import com.tictactoe.session.domain.Player;
 import java.util.List;
 import java.util.Random;
@@ -16,7 +17,12 @@ public final class RandomStrategy implements Strategy {
   }
 
   @Override
-  public Cell choose(Board board, Player me) {
+  public ProposedMove choose(Board board, Player me) {
+    return new ProposedMove(pick(board), MoveOrigin.strategy());
+  }
+
+  /** A uniformly random empty cell. */
+  public Cell pick(Board board) {
     Strategy.requireEmptyCell(board);
     List<Cell> empty = board.emptyCells();
     return empty.get(random.nextInt(empty.size()));
