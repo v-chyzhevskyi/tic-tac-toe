@@ -9,7 +9,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.boot.test.context.SpringBootTest;
 
 /**
@@ -21,6 +23,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 class SessionLimitSliceTest extends SliceTestSupport {
 
   @Test
+  @Timeout(90) // a backstop: a lost request fails here, never hangs the build
   void exactlyOneHundredOfConcurrentCreatesAreAccepted() throws Exception {
     CountDownLatch go = new CountDownLatch(1);
     List<Integer> statuses = new ArrayList<>();
@@ -36,7 +39,7 @@ class SessionLimitSliceTest extends SliceTestSupport {
       }
       go.countDown();
       for (Future<HttpResponse<String>> f : futures) {
-        statuses.add(f.get().statusCode());
+        statuses.add(f.get(REQUEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS).statusCode());
       }
     }
 

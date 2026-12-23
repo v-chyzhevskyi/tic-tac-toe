@@ -83,7 +83,20 @@ abstract class SliceTestSupport {
   @Value("${local.server.port}")
   int port;
 
-  final HttpClient http = HttpClient.newHttpClient();
+  /**
+   * Plain HTTP/1.1, as the service's own clients use (no h2c upgrade attempt on every new
+   * connection), with a connect timeout. {@link #get} and {@link #post} also bound each exchange,
+   * so a request the server never answers fails the test instead of hanging the build.
+   */
+  final HttpClient http =
+      HttpClient.newBuilder()
+          .version(HttpClient.Version.HTTP_1_1)
+          .connectTimeout(Duration.ofSeconds(5))
+          .build();
+
+  /** The most one plain request may take; generous, since a request takes milliseconds. */
+  static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
+
   final JsonMapper json = JsonMapper.builder().build();
 
   @BeforeEach
@@ -260,11 +273,12 @@ abstract class SliceTestSupport {
 
   HttpResponse<String> get(String path) throws Exception {
     return http.send(
-        HttpRequest.newBuilder(uri(path)).build(), HttpResponse.BodyHandlers.ofString());
+        HttpRequest.newBuilder(uri(path)).timeout(REQUEST_TIMEOUT).build(),
+        HttpResponse.BodyHandlers.ofString());
   }
 
   HttpResponse<String> post(String path, String body) throws Exception {
-    HttpRequest.Builder request = HttpRequest.newBuilder(uri(path));
+    HttpRequest.Builder request = HttpRequest.newBuilder(uri(path)).timeout(REQUEST_TIMEOUT);
     if (body == null) {
       request.POST(HttpRequest.BodyPublishers.noBody());
     } else {
