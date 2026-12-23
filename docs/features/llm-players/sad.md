@@ -320,25 +320,39 @@ sequenceDiagram
 
 ## 7. Deployment view
 
-<!-- 🎯 Why: the TOPOLOGY DevOps must know without reading the deploy charts — how many replicas,
-     where the background worker lives, AT WHAT NUMBERS we scale.
-     📋 Write: 2–3 sentences on topology + monitoring + concrete threshold numbers.
-     📌 e.g. «500 authors → partition by quarter» (not «we'll think about scale later»).
-     🎯 N/A allowed for XS/S that reuses an existing deployment unit with no change.
-     Deployment-diagram scaffold → templates/deployment.md. -->
+The topology is unchanged from auto-play-game §7: two JVM processes, one instance each, with the simulation loops and now the model strategies running inside `session-service` on virtual threads. `./run.sh` is the primary path and `docker compose up --build` is verified in CI only. Three things change:
 
-<Topology in 2–3 sentences. Where it runs, replicas, scaling thresholds.>
+- **The key comes only from the environment.** `MODEL_PROVIDER_KEY` is bound into `ModelProperties` through `model.api-key: ${MODEL_PROVIDER_KEY:}`: an empty placeholder, never a value, in `application.yml`.
+  - `run.sh` inherits it from the operator's shell. `docker-compose.yml` passes it to the session container only (`MODEL_PROVIDER_KEY: ${MODEL_PROVIDER_KEY:-}`), and it is never baked into an image or written to a file.
+  - CI sets no key, so CI always runs the no-key path plus the stubbed-provider tests.
+  - The neutral name is deliberate: a `TOGETHER_API_KEY` already in a reviewer's shell is never picked up on its own, so the paid mode is always an explicit choice. The README says so.
+- **New egress.** Only from `session-service`, to `https://api.together.ai` on 443. The base URL is configuration (`model.base-url`) so that tests can point it at a local stub. The engine has no route to the provider and needs none.
+- **No new process, port or volume.** The provider adapter, the model-session counter and the thinking budgets all live in the existing `session-service` process.
+
+```mermaid
+flowchart LR
+    subgraph host["operator's machine: ./run.sh (primary) or docker compose (CI-verified)"]
+        S["session-service :8080<br/>page + API + simulation loops + model strategies"] -->|"HTTP/JSON, ENGINE_BASE_URL"| E["engine-service :8081"]
+    end
+    K["MODEL_PROVIDER_KEY<br/>(environment only, optional)"] -.-> S
+    S -->|"HTTPS 443, bearer key, only for a model player's move"| P["model provider<br/>api.together.ai"]
+    B["desktop browser / reviewer shell"] --> S
+```
 
 **Monitoring:**
-- <Metrics — e.g. `<metric_name>`>
-- <Alerts — e.g. «worker lag > 10 min → page on-call»>
-- <Tracing — e.g. spans on the request boundary>
+- **Health:** Actuator health as before. The provider is deliberately **not** part of health: start-up and health never call it (spec §3, no key check before a game).
+- **Logs** (SLF4J, `sessionId` / `gameId` in MDC):
+  - one INFO line per model attempt with the move number, the attempt number, its outcome class (usable / unusable with its reason / temporary with its cause / permanent kind / unexpected) and its duration;
+  - one INFO line per fallback move with its reason;
+  - one per errored session with its reason, as before.
+  - Never the key, the prompt, the raw answer or the provider's error text (AC-16, §8).
+- **Live counters:** the strategies response says whether the model strategy is available. The `move` events carry the attempts and the thinking time, so the owner's 10-game KPI run (spec §7) can be read off the stream or the session details without a metrics backend.
+- No metrics backend, tracing or alerting, as in auto-play-game.
 
 **Scaling thresholds:**
-- <e.g. comfortable in one table up to N rows/year>
-- <e.g. partition by quarter above N rows/year>
-
-<!-- For XS/S with no deployment change: <!-- N/A: reuses existing deployment unit, no infra change --> -->
+- **≤ 5** sessions with a model player created or running at once (configurable 1–5), inside the running-session limit of **100**. The 6th Start with a model player is refused (AC-14).
+- Each model session has at most one call in flight, so there are **≤ 5** helper virtual threads and **≤ 5** concurrent provider requests. A game makes **≤ 27** provider calls (9 moves × 3 attempts).
+- Worst case per game: **≤ 100 s** with a healthy engine (9 × 10 s thinking plus pace and engine time, spec §6). The 20-min retention of auto-play-game still applies to model sessions, which are a few KB larger (one origin per move).
 
 ## 8. Crosscutting concepts
 
