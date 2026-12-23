@@ -19,6 +19,7 @@ import com.tictactoe.session.domain.LanguageModelName;
 import com.tictactoe.session.domain.Player;
 import java.net.ServerSocket;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -176,18 +177,28 @@ class TogetherLanguageModelTest {
   }
 
   @Test
-  void aTwoHundredBodyOverSixtyFourKibIsUnexpectedEvenWhenItIsAChatCompletion() {
-    replyWith(200, completion("\"" + "x".repeat(64 * 1024) + "\""));
+  void aTwoHundredBodyOfOneByteOverSixtyFourKibIsUnexpectedEvenWhenItIsAChatCompletion() {
+    String body = paddedTo(64 * 1024 + 1, completion("\"{\\\"cell\\\": 5}\""));
+
+    replyWith(200, body);
 
     assertThat(client.ask(MODEL, PROMPT)).isEqualTo(new ModelOutcome.Unexpected());
   }
 
   @Test
-  void aTwoHundredBodyJustUnderTheCapIsStillRead() {
-    String padding = " ".repeat(60 * 1024); // JSON whitespace: the completion stays valid
-    replyWith(200, padding + completion("\"{\\\"cell\\\": 5}\""));
+  void aTwoHundredBodyOfExactlySixtyFourKibIsStillRead() {
+    String body = paddedTo(64 * 1024, completion("\"{\\\"cell\\\": 5}\""));
+
+    replyWith(200, body);
 
     assertThat(client.ask(MODEL, PROMPT)).isEqualTo(new ModelOutcome.Answer("{\"cell\": 5}"));
+  }
+
+  /** Leading JSON whitespace keeps the completion valid while making the body exactly n bytes. */
+  private static String paddedTo(int bytes, String json) {
+    String body = " ".repeat(bytes - json.getBytes(StandardCharsets.UTF_8).length) + json;
+    assertThat(body.getBytes(StandardCharsets.UTF_8)).hasSize(bytes);
+    return body;
   }
 
   @Test
