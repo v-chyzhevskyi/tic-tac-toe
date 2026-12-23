@@ -272,6 +272,43 @@ class ModelStrategyTest {
   }
 
   @Test
+  void theCallOnTheHelperThreadLogsWithTheCallersSessionAndGameThenClearsThem() throws Exception {
+    ExecutorService helper = Executors.newSingleThreadExecutor();
+    java.util.Map<String, String> seen = new java.util.concurrent.ConcurrentHashMap<>();
+    LanguageModel recording =
+        (model, prompt) -> {
+          java.util.Map<String, String> mdc = org.slf4j.MDC.getCopyOfContextMap();
+          if (mdc != null) {
+            seen.putAll(mdc);
+          }
+          return new ModelOutcome.Answer("{\"cell\": 1}");
+        };
+    ModelStrategy strategy =
+        new ModelStrategy(
+            MODEL_A,
+            recording,
+            Clock.systemUTC(),
+            helper,
+            new Random(7),
+            askedAt ->
+                new ThinkingBudget(
+                    Clock.systemUTC(), askedAt, 3, Duration.ofSeconds(10), Duration.ofSeconds(5)));
+    org.slf4j.MDC.put("sessionId", "s-1");
+    org.slf4j.MDC.put("gameId", "g-1");
+    try {
+      strategy.choose(CENTRE_TAKEN, Player.O);
+    } finally {
+      org.slf4j.MDC.clear();
+    }
+
+    assertThat(seen).containsEntry("sessionId", "s-1").containsEntry("gameId", "g-1");
+    java.util.Map<String, String> after =
+        helper.submit(() -> org.slf4j.MDC.getCopyOfContextMap()).get(2, TimeUnit.SECONDS);
+    assertThat(after == null ? java.util.Map.of() : after).isEmpty();
+    helper.shutdown();
+  }
+
+  @Test
   void anInterruptAtTheEndOfTheBudgetStillWinsOverTheFallback() {
     fake.answers("nope").answers("nope").answers("nope");
     Thread.currentThread().interrupt();

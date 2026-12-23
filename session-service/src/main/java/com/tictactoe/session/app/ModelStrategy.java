@@ -15,6 +15,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.concurrent.ExecutionException;
@@ -24,6 +25,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 
 /**
  * Asks one language model for each move, within one thinking budget (ADR-0003). Each attempt runs
@@ -152,7 +154,18 @@ public final class ModelStrategy implements Strategy {
    */
   private ModelOutcome attempt(ModelPrompt prompt, Duration wait, Instant started)
       throws InterruptedException {
-    FutureTask<ModelOutcome> call = new FutureTask<>(() -> languageModel.ask(model, prompt));
+    Map<String, String> context = MDC.getCopyOfContextMap();
+    FutureTask<ModelOutcome> call =
+        new FutureTask<>(() -> {
+          if (context != null) {
+            MDC.setContextMap(context); // the provider's logs name the session and the game
+          }
+          try {
+            return languageModel.ask(model, prompt);
+          } finally {
+            MDC.clear();
+          }
+        });
     executor.execute(call);
     ModelOutcome outcome;
     try {

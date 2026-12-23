@@ -176,6 +176,37 @@ class TogetherLanguageModelTest {
   }
 
   @Test
+  void aCallCutByItsWaiterIsNotLoggedAsAConnectionFailure(CapturedOutput output) throws Exception {
+    provider.stubFor(
+        post(PATH)
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withFixedDelay(3_000)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(completion("\"{\\\"cell\\\": 1}\""))));
+    TogetherLanguageModel patient =
+        new TogetherLanguageModel(
+            RestClient.builder(),
+            URI.create(provider.baseUrl()),
+            ApiKey.of(KEY.value()),
+            Duration.ofMillis(500),
+            Duration.ofSeconds(5));
+    Thread call = Thread.ofVirtual().start(() -> patient.ask(MODEL, PROMPT));
+    long until = System.nanoTime() + Duration.ofSeconds(2).toNanos();
+    while (provider.getAllServeEvents().isEmpty() && System.nanoTime() < until) {
+      Thread.sleep(10);
+    }
+    assertThat(provider.getAllServeEvents()).hasSize(1);
+
+    call.interrupt(); // what ModelStrategy's cancel(true) does at the attempt deadline
+    call.join(Duration.ofSeconds(2));
+
+    assertThat(call.isAlive()).isFalse();
+    assertThat(output.getAll()).doesNotContain("Model provider call failed");
+  }
+
+  @Test
   void theRequestCarriesTheModelTheBearerKeyThePromptAndTheStrictSchema() {
     replyWith(200, completion("\"{\\\"cell\\\": 5}\""));
 

@@ -80,6 +80,11 @@ public class TogetherLanguageModel implements LanguageModel {
             return byStatus(status);
           });
     } catch (RestClientException e) {
+      if (Thread.currentThread().isInterrupted()) {
+        // cut by its waiter at the attempt deadline or at shutdown: the waiter has moved on and
+        // never reads this outcome, so it is no provider fault worth a warning
+        return new ModelOutcome.Temporary(ModelOutcome.Cause.TIMED_OUT);
+      }
       ModelOutcome.Cause cause =
           isTimeout(e) ? ModelOutcome.Cause.TIMED_OUT : ModelOutcome.Cause.NO_CONNECTION;
       log.warn("Model provider call failed: {}", cause);
