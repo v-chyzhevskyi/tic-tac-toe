@@ -216,7 +216,8 @@
     async function loadStrategies() {
       strategiesLoaded = false;
       setControlsEnabled(false);
-      show(el("status"), "Loading strategies…");
+      // while following, the status line belongs to the stream
+      if (!following()) show(el("status"), "Loading strategies…");
       try {
         const response = await fetch("/api/v1/strategies");
         if (!response.ok) throw new Error("strategies " + response.status);

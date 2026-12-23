@@ -279,6 +279,37 @@ class ModelStartControlsPageTest extends PageTestBase {
     assertThat(cell(2, 2)).hasText("X");
   }
 
+  /** While following, the status line belongs to the stream: a strategies reload leaves it. */
+  @Test
+  void aModelUnavailableRefusalWhileFollowingLeavesTheStatusLineAsItWas() throws Exception {
+    server.answer("GET", "/api/v1/strategies", 200, CATALOG_WITH_KEY);
+    server.answer(
+        "GET",
+        "/api/v1/sessions/" + S1,
+        200,
+        session(S1, "RUNNING", "model", "test/model-a", "random", null));
+    page.navigate(server.url("/?session=" + S1));
+    ScriptedSessionServer.Stream stream = server.nextStream();
+    stream.move(1, "X", 1, 1, "IN_PROGRESS", model(1, 1_200));
+    assertThat(page.locator("#status")).isHidden();
+    server.answer(
+        "POST",
+        "/api/v1/sessions",
+        422,
+        problem(422, "session.model_unavailable", "No model provider key is configured."));
+    server.answer("GET", "/api/v1/strategies", 200, CATALOG_NO_KEY);
+    page.locator("#strategyX").selectOption("model");
+
+    startButton().click();
+
+    assertThat(page.locator("#start-notice")).hasText("No model provider key is configured.");
+    assertThat(page.locator("#strategyX option[value=model]")).isDisabled();
+    assertThat(startButton()).isEnabled();
+    assertThat(page.locator("#status")).isHidden();
+    assertThat(page).hasURL(Pattern.compile(".*\\?session=" + S1));
+    assertThat(cell(1, 1)).hasText("X");
+  }
+
   @Test
   void anUnknownStrategyRefillReShowsTheModelStrategyWhenListed() {
     loadWithKey();
