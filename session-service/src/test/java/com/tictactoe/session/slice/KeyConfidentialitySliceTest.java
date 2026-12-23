@@ -71,6 +71,27 @@ class KeyConfidentialitySliceTest extends SliceTestSupport {
     }
   }
 
+  /**
+   * Spec §6.1 / sad §8 Prompt content: a prompt carries only the board, the mark and the unusable
+   * reason, never the session id, the game id or the key, on a first ask or on a retry.
+   */
+  @Test
+  void noPromptCarriesTheSessionIdTheGameIdOrTheKey() throws Exception {
+    PROVIDER_STUB.answers("{\"cell\": 10}"); // the first move is asked again, with the reason
+
+    Followed followed = playWith(MODEL_VS_MODEL, Duration.ofSeconds(30));
+
+    assertThat(followed.terminal().name()).isEqualTo("finished");
+    String gameId = details(followed.sessionId()).get("gameId").asString();
+    assertThat(gameId).isNotBlank();
+    List<String> prompts = PROVIDER_STUB.requests().stream().map(r -> r.body().toString()).toList();
+    assertThat(prompts).hasSizeGreaterThanOrEqualTo(2).anyMatch(p -> p.contains("cell 10"));
+    for (String prompt : prompts) {
+      assertThat(prompt).doesNotContain(followed.sessionId()).doesNotContain(gameId);
+      assertThat(KEY.leakIn(prompt)).as("a run of the key in: %s", abbreviate(prompt)).isNull();
+    }
+  }
+
   @Test
   void aCraftedUnofferedModelIsRefusedWithoutAskingTheProvider() throws Exception {
     var refused =
