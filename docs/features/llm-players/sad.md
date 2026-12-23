@@ -356,21 +356,25 @@ flowchart LR
 
 ## 8. Crosscutting concepts
 
-<!-- 🎯 Why: CROSS-CUTTING PATTERNS spanning several modules: logging, errors, authorization, ID
-     strategy, events, caching. ⭐ The second-densest section. A pattern inside one module is NOT
-     here; a project-wide convention belongs in the convention file.
-     📋 Write: a table — concept / convention / where defined. One row per concept.
-     📌 e.g. «sortable time-based IDs generated in the app layer» as a default from the convention file. -->
+Default = the repo's conventions ([`CLAUDE.md`](../../../CLAUDE.md)) and the auto-play-game SAD [§8](../auto-play-game/sad.md#8-crosscutting-concepts), which still hold for everything this feature does not change. Rows marked *feature* are this feature's additions.
 
 | Concept | Convention | Where defined |
 |---|---|---|
-| Logging | <e.g. structured, fields `module=<name>`> | <convention file §X or here> |
-| Authentication | <e.g. token-based via middleware> | <convention file §X> |
-| Error handling | <e.g. domain sentinel → ports error mapping → JSON> | <convention file §X> |
-| ID strategy | <e.g. sortable time-based ID in the app layer> | <convention file §X> |
-| Internationalisation | <e.g. N/A, single language> | — |
-| Observability | <e.g. tracing on the request boundary> | — |
-| Events | <module-specific patterns, if any> | <here> |
+| Logging | SLF4J with `sessionId` / `gameId` in MDC, as before. *Feature:* one INFO line per model attempt (move number, attempt, outcome class, duration), one per fallback move with its reason. **Never** the key, the prompt, the raw answer or the provider's error text (AC-16) | auto-play-game §8 + §7 here |
+| Secrets (*feature*) | The key lives only in an `ApiKey` value type whose `toString` is `ApiKey[redacted]`. It has no getter except one package-private accessor used by the adapter to set the `Authorization` header. `ModelProperties` holds an `ApiKey`, never a `String`, because a record's `toString` prints every field. Configuration errors name the setting, never its value. There is no HTTP wire logging for the provider client. Actuator exposes only `health`, so no `env` or `configprops` endpoint can show it. A sentinel-key test runs a full model game and searches every captured output (logs, events, details, page, error reasons) for any 4-character run of the key (spec §6 Key confidentiality) | [ADR-0007](adr/0007-hold-the-key-in-a-redacting-value-type-and-keep-every-test-off-the-real-provider.md) |
+| Untrusted provider output (*feature*) | The provider's error body (`message`, `type`, `code`) is never read (ADR-0004). The raw answer exists only inside `AnswerReader` and is dropped after the check (ADR-0005). Only a checked cell and the system's own reason wording leave the strategy (AC-06, AC-16, §6.1 injection abuse case) | ADR-0004, ADR-0005 |
+| Test isolation (*feature*) | Every test context sets `model.api-key` explicitly (the sentinel or empty) and `model.base-url` to a loopback WireMock. A `MODEL_PROVIDER_KEY` in the reviewer's environment therefore never changes a result. `system-tests`' `ServiceProcess` removes `MODEL_PROVIDER_KEY` from the child process's environment and passes a loopback base URL. A guard in the shared test support fails any test whose provider base URL is not loopback, so 0 calls reach the real provider (AC-18, spec §6 Test isolation) | ADR-0007 |
+| Error handling | RFC 9457 through the one `ProblemDetailsAdvice`. Business-rule refusals are 422, state conflicts 409, malformed requests 400 (§2). *Feature:* 422 for a language model that is not offered or is missing for a model player (the response lists the offered models, AC-03); 422 for a language model named for a non-model player (AC-03); 422 for the model strategy without a key ("no model provider key is configured", AC-13); 422 for the model-session limit ("too many games with a language model are running, try again shortly", AC-14). The `api` stage fixes the Problem types and codes | CLAUDE.md + here |
+| Strategy and provider failure → session reason (*feature*) | A `StrategyFailure` ends the session as errored with its `ErrorReason` (ADR-0002): the three permanent refusals named (AC-09), "the model provider failed unexpectedly", "the model strategy failed" (AC-10b). None of them ever reads as an engine failure, and engine failures keep their own wording (AC-10). Fallback reasons: "no usable answer", "no answer in time", "the model provider was temporarily unavailable" (AC-04) | ADR-0003, ADR-0004 |
+| Authentication / authorisation | None, a local demo, as before. *Feature:* the model strategy exists only when a key is configured (AC-13). Only language models from the offered list are accepted, on every request (AC-03, AC-15). The model-session limit applies to every Start with a model player (AC-14). The key is never accepted from a request (spec §6.1) | here |
+| Concurrency | Atomic `compute` per aggregate, as before. *Feature:* the model-session counter (≤ 5, counting created and running sessions with at least one model player) is reserved in **the same atomic step** as the running-session slot in `InMemorySessionRepository.create`: both or neither, so a refused create leaves no session and no slot. It is released in the same `computeIfPresent` that ends the session, or when retention removes a never-started session | auto-play-game §8 + here |
+| Time and test seams | `Clock`, `Pacer` and a seedable `Random`, injected as before. *Feature:* `ThinkingBudget` reads the injected `Clock`. `ModelStrategy` gets the `Clock`, an `Executor` for its helper threads, the `Random` (fallback cell) and the `LanguageModel` port. Unit tests use `MutableClock` and a fake `LanguageModel`. Slice tests use a WireMock provider with fixed delays, faults and one stub per status (ADR-0004) | ADR-0003 + here |
+| Configuration | `@ConfigurationProperties` records in `config/`, with bounds checked in the compact constructor. *Feature:* `ModelProperties` (`model.*`): `api-key` (`${MODEL_PROVIDER_KEY:}`), `base-url` (default `https://api.together.ai`), `offered` (ordered list) and `default`, `attempts` 1–3 (default 3), `thinking-time` 1–10 s (default 10 s), `attempt-limit` 1–10 s and ≤ `thinking-time` (default 5 s), `session-limit` 1–5 (default 5), `connect-timeout` (default 1 s). An inconsistent set refuses start-up (§2) | §2 + here |
+| Prompt content (*feature*) | The board numbered 1–9 row by row, the player's mark, the strict answer schema and, on a retry, why the last answer was unusable. Nothing else: no session id, no game id, no personal data (spec §6.1) | ADR-0005 |
+| Server push (SSE) | Unchanged events and replay (auto-play-game ADR-0006). *Feature:* the `move` event carries the move origin. "Thinking" is derived on the page, with no new event (ADR-0006) | ADR-0006 |
+| ID strategy | Unchanged: `UUID.randomUUID()` by the owning service. Moves keyed `(gameId, seq)` | CLAUDE.md |
+| Internationalisation | N/A: English only. All reasons are fixed English strings owned by the session | — |
+| Events (between services) | None, as before. The provider is called synchronously from the session's own thread pool, and the engine never calls the session | CLAUDE.md |
 
 ## 9. Architecture decisions
 
