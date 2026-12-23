@@ -40,30 +40,37 @@ When goals conflict, the lower number wins. For example, the page says "the mode
 
 ## 2. Constraints
 
-<!-- 🎯 Why: §4 strategy only works when §2 has fixed WHAT IS ALREADY FIXED — stack, versions,
-     deadline, regulatory. This is an input, not an output.
-     📋 Write: four blocks — Technical / Organisational / Conventions / Regulatory.
-     📌 Pin versions («<datastore> 18», not «<datastore>»); «Q3 deadline — hard», not «ideally».
-     Never N/A — every feature inherits at least Conventions + Technical. -->
-
 **Technical.**
-- <Language + version>
-- <Framework(s) + version>
-- <Datastore(s) + version>
-- <Architecture convention — e.g. the layering style from the project convention file>
+- Java 21 via the Gradle toolchain (project [ADR-0001](../../adr/0001-java-spring-boot-gradle.md)). Spring Boot 4.2.1 (Spring Framework 7): MVC on virtual threads, `SseEmitter` for push, `RestClient` on the JDK `HttpClient` for outbound HTTP, Actuator health. Spotless + google-java-format.
+- Datastore: none. In-memory `ConcurrentHashMap` repositories with an atomic `compute` per aggregate. A restart loses everything, and each service runs as a single instance (project [ADR-0003](../../adr/0003-in-memory-state.md)).
+- Two independent services with no shared code and a light hexagonal layout, `domain → app → adapters → config` (project [ADR-0002](../../adr/0002-two-independent-services-hexagonal-light.md)). `AdaptersLayeringTest` enforces the dependency rule. This feature changes `session-service` and its page only. `engine-service` is untouched.
+- **No new runtime dependency.** The provider is called through a `RestClient` built the same way as `EngineClient` (explicit connect and read timeouts, every response classified), with its own request and response records. There is no provider SDK and no AI framework, so the timeouts, the attempts and what reaches the logs stay in this code, where the reviewer can read them.
+- Tests: JUnit 5 + AssertJ, WireMock 3.13.3 (already a test dependency) for a stubbed engine **and** a stubbed provider, Playwright page tests against a scripted `HttpServer`, and `system-tests/`.
+- **The model provider: Together AI** (idea brief §3; one provider only, spec §3). From its public docs, read 2026-12-23:
+  - `POST https://api.together.ai/v1/chat/completions`, `Authorization: Bearer <key>`.
+  - Documented statuses: 400 invalid request, 401 key missing or invalid, 402 payment required (credit cut-off), 403 the account may not use the model or feature, 404 unknown model or URL, 413 too large, 429 rate-limited, 500 server error, 503 temporarily unavailable, 504 timeout, 524 edge timeout, 529 model overloaded.
+  - Error body: `{"error": {"message", "type", "param", "code"}}`. The `type` and `code` values for 401, 402 and 429 are not documented.
+  - Rate limiting (429) and exhausted credit (402) have different statuses here.
+  - Structured output (`response_format` with a JSON schema) is supported per model.
+  - No `Retry-After` header and no latency figures are documented.
 
 **Organisational.**
-- <Effort budget — e.g. 3 person-weeks>
-- <Deadline — e.g. 2026-Q3 hard>
-- <Team composition>
+- One author (the candidate), no team. The deadline is still unknown, with about one week assumed (auto-play-game spec §8 OQ-1, carried in §11).
+- Every provider call costs the operator money. The reviewer may have no key, so everything must build, run and test without one (spec §2, AC-18).
 
 **Conventions.**
-- <Link to the project's convention file>
-- <Naming, ID strategy, error-handling pattern>
+- [`CLAUDE.md`](../../../CLAUDE.md) and the auto-play-game SAD §8: constructor injection; config through `@ConfigurationProperties` records in `config/`, whose compact constructor checks bounds and fails start-up (the `SimulationProperties` pattern); typed domain exceptions → RFC 9457 Problem Details via the one `ProblemDetailsAdvice`; SLF4J with `sessionId` / `gameId` in MDC; test classes named `<Subject>Test`.
+- Status codes: a broken business rule → **422**, a conflict with a resource's state → **409**, a malformed request → 400. So "language model not offered", "no model provider key is configured", "a language model named for a non-model player" and "model-session limit reached" are 422, like the existing unknown-strategy and running-session-limit refusals (the user's API status rule). The `api` stage fixes the Problem types.
+- The key comes **only** from configuration, bound from an environment variable with no default value in `application.yml`. It is never read from a request (spec §6.1).
 
 **Regulatory / external.**
-- <e.g. data-retention / deletion behaviour per ADR-NNNN>
-- <e.g. applicable compliance controls, or N/A with a reason>
+- The model provider key is confidential: a paid credential of the operator (spec §6.1). Everything else is public data.
+- The language model is shown only the board, the player's mark and why its previous answer was unusable. No personal data reaches the provider.
+- Security review is required at `sdd:review` against spec §6.1, the first time the system handles a secret and a paid outside dependency.
+
+**Pinned product parameters** (close spec §8 OQ-2 and OQ-3, both due "before `sdd:design`"):
+- **Offered language models (shipped default, the operator may replace it):** `Qwen/Qwen3.5-9B` (**default**) and `zai-org/GLM-5.3-Flash`, both marked as supporting structured output. Qwen3.5-9B is the default, although GLM-5.3-Flash is $0.02 per million input tokens cheaper ($0.17 / $0.25 vs $0.15 / $0.50 per 1M input / output tokens, undated). It is the only one confirmed small, and Together's own structured-output example runs it with reasoning switched off, which matters more for the 10 s budget than a fraction of a cent per game. A move is about 150 input tokens and a few output tokens, so a worst-case game (27 calls) costs well under one cent with either. Availability and prices are checked in the owner's 10-game KPI run (spec §7, §11).
+- **Inconsistent configuration refuses start-up** with a plain configuration error that never contains the key. This covers a key with an empty model list, a default that is not in the list, a duplicate or blank model name, and any limit outside its bounds (attempts 1–3, thinking time 1–10 s, model-session limit 1–5; spec §6). **No key is not an error.** It is the normal "model strategy unavailable" mode (AC-13), and the model list is then not checked against a key.
 
 ## 3. Context and scope
 
