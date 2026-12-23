@@ -761,7 +761,7 @@
       "acs": [
         "AC-18"
       ],
-      "dod": "T37's title, dod and tracker row describe what was built (NoPaceConfig in ProviderFailureSliceTest and KeyConfidentialitySliceTest). test-plan.md Budget (line 144) names the slices that use NoPaceConfig and says why EngineFailureSliceTest cannot: the Pacer port also waits out the engine retry backoff (SimulationRunner.withRetry), and shortening simulation.retry-budget would stop the slice checking auto-play-game spec §6 Retry tolerance's own numbers (5 s / 10 s). The NoPaceConfig and SliceTestSupport Javadocs say the same. No test code or assertion changes. CI headroom stays at the measured 158.1 s of 180 s; if CI breaches it, test-plan's existing fallback (move the browser tier and L3 to a scheduled job, an owner decision) applies. (Amended by the owner on 2026-12-23: the shorter-deadline lever was dropped because it weakens EngineFailureSliceTest, and the NoPaceConfig lever was dropped because removing the backoff makes the retries spin until OOM.)",
+      "dod": "T37's title, dod and tracker row describe what was built (NoPaceConfig in ProviderFailureSliceTest and KeyConfidentialitySliceTest). test-plan.md Budget (line 144) names the slices that use NoPaceConfig and says why EngineFailureSliceTest cannot: the Pacer port also waits out the engine retry backoff (SimulationRunner.withRetry), and shortening simulation.retry-budget would stop the slice checking auto-play-game spec §6 Retry tolerance's own numbers (5 s / 10 s). The NoPaceConfig and SliceTestSupport Javadocs say the same. No test code or assertion changes. CI headroom stays as measured on this tree, 164.1 s of 180 s (fb636aa); if CI breaches it, test-plan's existing fallback (move the browser tier and L3 to a scheduled job, an owner decision) applies. (Amended by the owner on 2026-12-23: the shorter-deadline lever was dropped because it weakens EngineFailureSliceTest, and the NoPaceConfig lever was dropped because removing the backoff makes the retries spin until OOM.)",
       "files_hint": [
         "docs/features/llm-players/tasks.json",
         "docs/features/llm-players/tasks/tracker.md",
@@ -770,6 +770,23 @@
         "session-service/src/test/java/com/tictactoe/session/slice/SliceTestSupport.java"
       ],
       "source": "docs/features/llm-players/_review/review-2026-12-23-r4.md"
+    },
+    {
+      "id": "T40",
+      "title": "Fix two wording slips from T39: the T39 dod's headroom figure and NoPaceConfig's pace count (re-review R5-1, R5-2)",
+      "layer": "tests",
+      "deps": [
+        "T39"
+      ],
+      "acs": [
+        "AC-18"
+      ],
+      "dod": "T39's dod quotes the 164.1 s measured on fb636aa, not round 4's 158.1 s. The NoPaceConfig Javadoc says a game in the importing slices skips up to eight 500 ms paces (no pace before seq 1, SimulationRunner seq > 1), and no longer reads as if the slices that keep the real pacer skip it. No other change.",
+      "files_hint": [
+        "docs/features/llm-players/tasks.json",
+        "session-service/src/test/java/com/tictactoe/session/slice/NoPaceConfig.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23-r5.md"
     }
   ]
 }

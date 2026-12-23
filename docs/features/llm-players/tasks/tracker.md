@@ -44,5 +44,6 @@
 | T37 | Bring the full gate back within the spec §6 3-minute suite budget: outage-free model slices skip the pace via NoPaceConfig (re-review R3-1) | tests | candidate (take-home author) | S | T33 | done |
 | T38 | Fix two test-plan wording slips from T32: "e2e and e2e" and the L2 "random-only create" (re-review R3-2, R3-3) | tests | candidate (take-home author) | S | T32 | done |
 | T39 | Record T37's no-pace approach in the artifacts and why EngineFailureSliceTest keeps the real pacer (re-review R4-1) | tests | candidate (take-home author) | S | T37 | done |
+| T40 | Fix two wording slips from T39: the T39 dod's headroom figure and NoPaceConfig's pace count (re-review R5-1, R5-2) | tests | candidate (take-home author) | S | T39 | done |
 
-**Total:** 39 tasks (T21–T30: review follow-ups from `_review/review-2026-12-23.md`; T31–T36: from `_review/review-2026-12-23-r2.md`; T37–T38: from `_review/review-2026-12-23-r3.md`; T39: from `_review/review-2026-12-23-r4.md`), ~25 person-days (S ≈ 0.5 d, M ≈ 1 d).
+**Total:** 40 tasks (T21–T30: review follow-ups from `_review/review-2026-12-23.md`; T31–T36: from `_review/review-2026-12-23-r2.md`; T37–T38: from `_review/review-2026-12-23-r3.md`; T39: from `_review/review-2026-12-23-r4.md`; T40: from `_review/review-2026-12-23-r5.md`), ~25 person-days (S ≈ 0.5 d, M ≈ 1 d).
