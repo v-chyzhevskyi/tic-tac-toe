@@ -1,0 +1,452 @@
+{
+  "slug": "llm-players",
+  "tasks": [
+    {
+      "id": "T01",
+      "title": "Add MoveOrigin to confirmed moves, the five provider/strategy error kinds, and a language model per player to Session",
+      "layer": "domain",
+      "deps": [],
+      "acs": [
+        "AC-04",
+        "AC-09",
+        "AC-10b",
+        "AC-12"
+      ],
+      "dod": "MoveOriginTest, SessionTest and the error-reason tests pass for every MoveOrigin invariant, the languageModel iff rule, first-origin-kept on an identical retry and the five new ErrorReason messages, with domain still free of Spring.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/domain/MoveOrigin.java",
+        "session-service/src/main/java/com/tictactoe/session/domain/FallbackReason.java",
+        "session-service/src/main/java/com/tictactoe/session/domain/LanguageModelName.java",
+        "session-service/src/main/java/com/tictactoe/session/domain/ConfirmedMove.java",
+        "session-service/src/main/java/com/tictactoe/session/domain/ErrorReason.java",
+        "session-service/src/main/java/com/tictactoe/session/domain/Session.java",
+        "session-service/src/main/java/com/tictactoe/session/app/SimulationRunner.java",
+        "session-service/src/main/java/com/tictactoe/session/app/CreateSession.java",
+        "session-service/src/test/java/com/tictactoe/session/domain/"
+      ],
+      "file": "docs/features/llm-players/tasks/T01-move-origin-error-kinds-and-language-models.md"
+    },
+    {
+      "id": "T02",
+      "title": "Widen the Strategy port to return a ProposedMove, and make the loop choose, then pause the remainder of the pace",
+      "layer": "app",
+      "deps": [
+        "T01"
+      ],
+      "acs": [
+        "AC-04",
+        "AC-10",
+        "AC-17"
+      ],
+      "dod": "SimulationRunnerTest shows origin STRATEGY recorded, a StrategyFailure erroring the session with its own reason and no engine call, and the pause equal to max(0, pace − thinking time) with none before move 1, while the existing slice tests stay green.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/domain/strategy/",
+        "session-service/src/main/java/com/tictactoe/session/app/SimulationRunner.java",
+        "session-service/src/test/java/com/tictactoe/session/domain/strategy/",
+        "session-service/src/test/java/com/tictactoe/session/app/SimulationRunnerTest.java"
+      ],
+      "file": "docs/features/llm-players/tasks/T02-widen-strategy-port-and-choose-then-pause.md"
+    },
+    {
+      "id": "T03",
+      "title": "Implement ThinkingBudget: one deadline, attempts, per-attempt wait and the fallback-reason rule",
+      "layer": "domain",
+      "deps": [
+        "T01"
+      ],
+      "acs": [
+        "AC-04",
+        "AC-07"
+      ],
+      "dod": "ThinkingBudgetTest with MutableClock passes for attempts and deadline exhaustion, min(attempt limit, time left) waits, elapsed capped at the budget, and the AC-04 fallback-reason rule.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/domain/ThinkingBudget.java",
+        "session-service/src/test/java/com/tictactoe/session/domain/ThinkingBudgetTest.java"
+      ],
+      "file": "docs/features/llm-players/tasks/T03-thinking-budget.md"
+    },
+    {
+      "id": "T04",
+      "title": "Implement the strict AnswerReader: {\"cell\": 1..9} naming an empty cell, or an unusable reason",
+      "layer": "domain",
+      "deps": [],
+      "acs": [
+        "AC-05",
+        "AC-06"
+      ],
+      "dod": "AnswerReaderTest passes one case per AC-06 shape: trimmed {\"cell\": n} on an empty cell is usable, and a full stop, word, code fence, second property, string or 5.0 value, off-board or taken cell is unusable with its own reason.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/domain/AnswerReader.java",
+        "session-service/src/test/java/com/tictactoe/session/domain/AnswerReaderTest.java"
+      ],
+      "file": "docs/features/llm-players/tasks/T04-answer-reader.md"
+    },
+    {
+      "id": "T05",
+      "title": "Add ModelProperties with a redacting ApiKey, validated bounds and the model.* block in application.yml",
+      "layer": "wiring",
+      "deps": [],
+      "acs": [
+        "AC-13",
+        "AC-16"
+      ],
+      "dod": "ModelPropertiesTest passes every bound and consistency rule, no key is a valid mode, and toString() plus every start-up failure message contain [redacted] and no 4-character run of a sentinel key.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/config/ModelProperties.java",
+        "session-service/src/main/java/com/tictactoe/session/adapters/out/model/ApiKey.java",
+        "session-service/src/main/resources/application.yml",
+        "session-service/src/test/java/com/tictactoe/session/config/ModelPropertiesTest.java"
+      ],
+      "file": "docs/features/llm-players/tasks/T05-model-properties-and-api-key.md"
+    },
+    {
+      "id": "T06",
+      "title": "Implement ModelStrategy behind a LanguageModel port: attempt on a helper thread, retry with the reason, fallback, or StrategyFailure",
+      "layer": "app",
+      "deps": [
+        "T02",
+        "T03",
+        "T04"
+      ],
+      "acs": [
+        "AC-04",
+        "AC-05",
+        "AC-07",
+        "AC-08",
+        "AC-09",
+        "AC-10b"
+      ],
+      "dod": "ModelStrategyTest with a fake LanguageModel and MutableClock passes for retry-with-reason, temporary failure, cut-off attempt, fallback with the right reason, permanent and unexpected → StrategyFailure, own fault → STRATEGY_FAILED, and interrupt → InterruptedException with no fallback.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/app/ModelStrategy.java",
+        "session-service/src/main/java/com/tictactoe/session/app/LanguageModel.java",
+        "session-service/src/main/java/com/tictactoe/session/app/ModelOutcome.java",
+        "session-service/src/main/java/com/tictactoe/session/app/ModelPrompt.java",
+        "session-service/src/test/java/com/tictactoe/session/app/ModelStrategyTest.java",
+        "session-service/src/test/java/com/tictactoe/session/app/FakeLanguageModel.java"
+      ],
+      "file": "docs/features/llm-players/tasks/T06-model-strategy.md"
+    },
+    {
+      "id": "T07",
+      "title": "Implement TogetherLanguageModel: strict-schema chat request, explicit timeouts, and status classification per ADR-0004",
+      "layer": "infra",
+      "deps": [
+        "T05",
+        "T06"
+      ],
+      "acs": [
+        "AC-08",
+        "AC-09",
+        "AC-10b",
+        "AC-15",
+        "AC-16"
+      ],
+      "dod": "TogetherLanguageModelTest against WireMock maps every ADR-0004 status row, a malformed 200, a connection fault and a read timeout to the right ModelOutcome, and the journal shows the strict schema, the given model and the bearer header.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/adapters/out/model/",
+        "session-service/src/test/java/com/tictactoe/session/adapters/out/model/"
+      ],
+      "file": "docs/features/llm-players/tasks/T07-together-language-model-adapter.md"
+    },
+    {
+      "id": "T08",
+      "title": "Inject strategies into StrategyCatalog with model availability, and validate language models and the no-key rule in CreateSession",
+      "layer": "app",
+      "deps": [
+        "T01",
+        "T02",
+        "T05"
+      ],
+      "acs": [
+        "AC-03",
+        "AC-13",
+        "AC-15",
+        "AC-19"
+      ],
+      "dod": "StrategyCatalogTest and CreateSessionTest pass for the no-key refusal, a missing or unoffered language model (never defaulted), a model named for a non-model player, operator order and default, and per-player resolution.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/domain/strategy/StrategyCatalog.java",
+        "session-service/src/main/java/com/tictactoe/session/domain/LanguageModelNotOfferedException.java",
+        "session-service/src/main/java/com/tictactoe/session/domain/LanguageModelNotAllowedException.java",
+        "session-service/src/main/java/com/tictactoe/session/domain/ModelUnavailableException.java",
+        "session-service/src/main/java/com/tictactoe/session/app/CreateSession.java",
+        "session-service/src/main/java/com/tictactoe/session/app/SimulationRunner.java",
+        "session-service/src/main/java/com/tictactoe/session/config/SessionConfig.java",
+        "session-service/src/test/java/com/tictactoe/session/domain/strategy/StrategyCatalogTest.java",
+        "session-service/src/test/java/com/tictactoe/session/app/CreateSessionTest.java"
+      ],
+      "file": "docs/features/llm-players/tasks/T08-catalog-and-create-validation.md"
+    },
+    {
+      "id": "T09",
+      "title": "Reserve and release the model-session slot atomically with the running-session slot",
+      "layer": "infra",
+      "deps": [
+        "T01",
+        "T05"
+      ],
+      "acs": [
+        "AC-14"
+      ],
+      "dod": "InMemorySessionRepositoryTest passes for the 6th model create refused, non-model creates unaffected, running-limit-first, release on end and on retention, and 20 concurrent model creates yielding exactly 5 sessions.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/adapters/out/memory/InMemorySessionRepository.java",
+        "session-service/src/main/java/com/tictactoe/session/app/SessionRepository.java",
+        "session-service/src/main/java/com/tictactoe/session/app/CreateSession.java",
+        "session-service/src/main/java/com/tictactoe/session/domain/ModelSessionLimitReachedException.java",
+        "session-service/src/test/java/com/tictactoe/session/adapters/out/memory/InMemorySessionRepositoryTest.java",
+        "session-service/src/test/java/com/tictactoe/session/app/CreateSessionTest.java"
+      ],
+      "file": "docs/features/llm-players/tasks/T09-model-session-slot.md"
+    },
+    {
+      "id": "T10",
+      "title": "Put the move origin, each player's language model and startedAt/endedAt on the move event and session details",
+      "layer": "ports",
+      "deps": [
+        "T01"
+      ],
+      "acs": [
+        "AC-01",
+        "AC-04",
+        "AC-12"
+      ],
+      "dod": "Controller tests assert the exact JSON of STRATEGY, MODEL and FALLBACK origins on live and replayed move events and in details, plus languageModelX/O, startedAt and endedAt.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/adapters/in/web/dto/MoveEventDto.java",
+        "session-service/src/main/java/com/tictactoe/session/adapters/in/web/dto/SessionDetailsDto.java",
+        "session-service/src/main/java/com/tictactoe/session/adapters/in/web/dto/MoveOriginDto.java",
+        "session-service/src/test/java/com/tictactoe/session/adapters/in/web/"
+      ],
+      "file": "docs/features/llm-players/tasks/T10-origin-and-models-on-the-wire.md"
+    },
+    {
+      "id": "T11",
+      "title": "Accept language models on create, return model availability from /strategies, and map the four new 422 Problems",
+      "layer": "ports",
+      "deps": [
+        "T08",
+        "T09"
+      ],
+      "acs": [
+        "AC-03",
+        "AC-13",
+        "AC-14",
+        "AC-19"
+      ],
+      "dod": "SessionControllerTest asserts both /strategies shapes and the exact Problem body of each of the four new 422s, and an apiKey field in a create body is a 400.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/adapters/in/web/dto/CreateSessionRequest.java",
+        "session-service/src/main/java/com/tictactoe/session/adapters/in/web/dto/StrategyCatalogDto.java",
+        "session-service/src/main/java/com/tictactoe/session/adapters/in/web/SessionController.java",
+        "session-service/src/main/java/com/tictactoe/session/adapters/in/web/ProblemDetailsAdvice.java",
+        "session-service/src/test/java/com/tictactoe/session/adapters/in/web/SessionControllerTest.java"
+      ],
+      "file": "docs/features/llm-players/tasks/T11-create-catalog-and-problems-api.md"
+    },
+    {
+      "id": "T12",
+      "title": "Wire the provider client and one ModelStrategy per offered model into the catalog, only when a key is set; pass the key to compose",
+      "layer": "wiring",
+      "deps": [
+        "T06",
+        "T07",
+        "T08",
+        "T09"
+      ],
+      "acs": [
+        "AC-01",
+        "AC-02",
+        "AC-13",
+        "AC-15"
+      ],
+      "dod": "SessionConfigTest shows no provider client and no model strategy without a key, and one ModelStrategy per offered model with a sentinel key and loopback base URL; compose passes MODEL_PROVIDER_KEY to the session service only.",
+      "files_hint": [
+        "session-service/src/main/java/com/tictactoe/session/config/SessionConfig.java",
+        "session-service/src/test/java/com/tictactoe/session/config/SessionConfigTest.java",
+        "docker-compose.yml"
+      ],
+      "file": "docs/features/llm-players/tasks/T12-wire-model-strategies.md"
+    },
+    {
+      "id": "T13",
+      "title": "Keep every test off the real provider: stub provider in slice support, explicit model.* properties, loopback guard, blocked host, stripped env",
+      "layer": "tests",
+      "deps": [
+        "T05"
+      ],
+      "acs": [
+        "AC-18"
+      ],
+      "dod": "A guard test fails a non-loopback model.base-url and shows api.together.ai resolving to the unroutable address, and the suite is green with and without MODEL_PROVIDER_KEY exported.",
+      "files_hint": [
+        "session-service/src/test/java/com/tictactoe/session/slice/SliceTestSupport.java",
+        "session-service/src/test/java/com/tictactoe/session/slice/StubProvider.java",
+        "session-service/src/test/resources/",
+        "session-service/build.gradle.kts",
+        "system-tests/build.gradle.kts",
+        "system-tests/src/test/java/com/tictactoe/system/ServiceProcess.java",
+        "system-tests/src/test/resources/"
+      ],
+      "file": "docs/features/llm-players/tasks/T13-test-isolation-harness.md"
+    },
+    {
+      "id": "T14",
+      "title": "Slice-test every provider class end to end: retries, fallbacks, errored reasons, the 27-call worst case and an engine refusal of a model move",
+      "layer": "tests",
+      "deps": [
+        "T10",
+        "T12",
+        "T13"
+      ],
+      "acs": [
+        "AC-05",
+        "AC-07",
+        "AC-08",
+        "AC-09",
+        "AC-10",
+        "AC-10b",
+        "AC-11"
+      ],
+      "dod": "One slice test per ADR-0004 row passes end to end, plus the 27-call worst case, an engine refusal of a model move, and a strategy fault reported as STRATEGY_FAILED.",
+      "files_hint": [
+        "session-service/src/test/java/com/tictactoe/session/slice/ProviderFailureSliceTest.java",
+        "session-service/src/test/java/com/tictactoe/session/slice/ModelMoveSliceTest.java"
+      ],
+      "file": "docs/features/llm-players/tasks/T14-slice-provider-failures-and-fallbacks.md"
+    },
+    {
+      "id": "T15",
+      "title": "Slice-test the model-session limit, the pace with thinking time, Start responsiveness, shutdown mid-thought and unaffected non-model games",
+      "layer": "tests",
+      "deps": [
+        "T11",
+        "T12",
+        "T13"
+      ],
+      "acs": [
+        "AC-13",
+        "AC-14",
+        "AC-17"
+      ],
+      "dod": "Slice tests pass for the 6th model Start refused (also concurrently), the no-key refusal, pause = pace − thinking time, Start p95 ≤ 300 ms with a 10 s stub, non-model games ≤ 15 s under 5 thinking sessions, and shutdown ≤ 2 s with no fallback or engine call.",
+      "files_hint": [
+        "session-service/src/test/java/com/tictactoe/session/slice/ModelLimitSliceTest.java",
+        "session-service/src/test/java/com/tictactoe/session/slice/ModelPaceSliceTest.java",
+        "session-service/src/test/java/com/tictactoe/session/slice/ModelShutdownSliceTest.java"
+      ],
+      "file": "docs/features/llm-players/tasks/T15-slice-limits-pace-and-shutdown.md"
+    },
+    {
+      "id": "T16",
+      "title": "Slice-test the sentinel-key search over every output, offered-only provider requests, and identical origins on replay",
+      "layer": "tests",
+      "deps": [
+        "T10",
+        "T11",
+        "T12",
+        "T13"
+      ],
+      "acs": [
+        "AC-12",
+        "AC-15",
+        "AC-16"
+      ],
+      "dod": "The sentinel-key slice test finds no 4-character run of the key and no provider marker text in logs, events, details, Problems or the page, an unoffered model gets 422 with zero stub calls, and replayed origins equal live ones.",
+      "files_hint": [
+        "session-service/src/test/java/com/tictactoe/session/slice/KeyConfidentialitySliceTest.java",
+        "session-service/src/test/java/com/tictactoe/session/slice/OriginReplaySliceTest.java"
+      ],
+      "file": "docs/features/llm-players/tasks/T16-slice-key-confidentiality-and-replay.md"
+    },
+    {
+      "id": "T17",
+      "title": "Page SCR-01: model strategy and language model pickers, the no-key unavailable state, and the four new create refusals",
+      "layer": "ui",
+      "deps": [],
+      "acs": [
+        "AC-01",
+        "AC-03",
+        "AC-13",
+        "AC-14",
+        "AC-19"
+      ],
+      "dod": "Page tests pass for every SCR-01 state: language model picker per model player in operator order with the default preselected, the no-key unavailable state, and the four new refusal notices.",
+      "files_hint": [
+        "session-service/src/main/resources/static/index.html",
+        "session-service/src/test/java/com/tictactoe/session/page/PageTestBase.java",
+        "session-service/src/test/java/com/tictactoe/session/page/ScriptedSessionServer.java",
+        "session-service/src/test/java/com/tictactoe/session/page/StartControlsPageTest.java",
+        "session-service/src/test/java/com/tictactoe/session/page/ErrorsPageTest.java"
+      ],
+      "file": "docs/features/llm-players/tasks/T17-ui-start-controls-model-pickers.md"
+    },
+    {
+      "id": "T18",
+      "title": "Page SCR-02: OriginTag on every row, the derived thinking row, the Players line, details-on-follow and the provider errored notices",
+      "layer": "ui",
+      "deps": [
+        "T17"
+      ],
+      "acs": [
+        "AC-02",
+        "AC-04",
+        "AC-09",
+        "AC-10",
+        "AC-10b",
+        "AC-12",
+        "AC-17"
+      ],
+      "dod": "Page tests pass for every SCR-02 state: OriginTag per kind on live and replayed rows, the thinking row within 500 ms of Start and of each move, the Players line, the provider/strategy errored notices and the details-failed state.",
+      "files_hint": [
+        "session-service/src/main/resources/static/index.html",
+        "session-service/src/test/java/com/tictactoe/session/page/PageTestBase.java",
+        "session-service/src/test/java/com/tictactoe/session/page/ScriptedSessionServer.java",
+        "session-service/src/test/java/com/tictactoe/session/page/LiveViewPageTest.java",
+        "session-service/src/test/java/com/tictactoe/session/page/ErrorsPageTest.java"
+      ],
+      "file": "docs/features/llm-players/tasks/T18-ui-live-view-origins-and-thinking.md"
+    },
+    {
+      "id": "T19",
+      "title": "System-test a model-against-model game on both real jars against a loopback stub provider, and run the suite in CI with a dummy key set",
+      "layer": "tests",
+      "deps": [
+        "T10",
+        "T12",
+        "T13"
+      ],
+      "acs": [
+        "AC-02",
+        "AC-18"
+      ],
+      "dod": "ModelGameSystemTest plays model against model on both real jars against a loopback stub to a finished game with each player asked only of its own model, and CI runs the suite green with and without a dummy key.",
+      "files_hint": [
+        "system-tests/src/test/java/com/tictactoe/system/ModelGameSystemTest.java",
+        "system-tests/src/test/java/com/tictactoe/system/ServiceProcess.java",
+        ".github/workflows/ci.yml"
+      ],
+      "file": "docs/features/llm-players/tasks/T19-system-test-and-ci-key-step.md"
+    },
+    {
+      "id": "T20",
+      "title": "Document the model strategy for operators and reviewers: README, architecture-map §Frontend OriginTag, glossary flags",
+      "layer": "docs",
+      "deps": [
+        "T12",
+        "T18"
+      ],
+      "acs": [
+        "AC-13",
+        "AC-18"
+      ],
+      "dod": "README documents the key variable, offered list, structured-output requirement, lower-only limits, spend cap and 404 caveat, and architecture-map records OriginTag, with no key-like string and no dependency on just.",
+      "files_hint": [
+        "README.md",
+        "docs/architecture-map.md"
+      ],
+      "file": "docs/features/llm-players/tasks/T20-docs-readme-and-map.md"
+    }
+  ]
+}

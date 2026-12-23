@@ -1,0 +1,28 @@
+# Tracker — llm-players
+
+> Status of every task in the epic. `implement` updates `done` as it commits each task.
+> States: `todo` · `in_progress` · `blocked` · `review` · `done`.
+
+| # | Task | Layer | Owner | Estimate | Blocked by | Status |
+|---|---|---|---|---|---|---|
+| T01 | [Add MoveOrigin to confirmed moves, the five provider/strategy error kinds, and a language model per player to Session](T01-move-origin-error-kinds-and-language-models.md) | domain | candidate (take-home author) | M | — | todo |
+| T02 | [Widen the Strategy port to return a ProposedMove, and make the loop choose, then pause the remainder of the pace](T02-widen-strategy-port-and-choose-then-pause.md) | app | candidate (take-home author) | M | T01 | todo |
+| T03 | [Implement ThinkingBudget: one deadline, attempts, per-attempt wait and the fallback-reason rule](T03-thinking-budget.md) | domain | candidate (take-home author) | S | T01 | todo |
+| T04 | [Implement the strict AnswerReader: {"cell": 1..9} naming an empty cell, or an unusable reason](T04-answer-reader.md) | domain | candidate (take-home author) | S | — | todo |
+| T05 | [Add ModelProperties with a redacting ApiKey, validated bounds and the model.* block in application.yml](T05-model-properties-and-api-key.md) | wiring | candidate (take-home author) | S | — | todo |
+| T06 | [Implement ModelStrategy behind a LanguageModel port: attempt on a helper thread, retry with the reason, fallback, or StrategyFailure](T06-model-strategy.md) | app | candidate (take-home author) | M | T02, T03, T04 | todo |
+| T07 | [Implement TogetherLanguageModel: strict-schema chat request, explicit timeouts, and status classification per ADR-0004](T07-together-language-model-adapter.md) | infra | candidate (take-home author) | M | T05, T06 | todo |
+| T08 | [Inject strategies into StrategyCatalog with model availability, and validate language models and the no-key rule in CreateSession](T08-catalog-and-create-validation.md) | app | candidate (take-home author) | M | T01, T02, T05 | todo |
+| T09 | [Reserve and release the model-session slot atomically with the running-session slot](T09-model-session-slot.md) | infra | candidate (take-home author) | S | T01, T05 | todo |
+| T10 | [Put the move origin, each player's language model and startedAt/endedAt on the move event and session details](T10-origin-and-models-on-the-wire.md) | ports | candidate (take-home author) | S | T01 | todo |
+| T11 | [Accept language models on create, return model availability from /strategies, and map the four new 422 Problems](T11-create-catalog-and-problems-api.md) | ports | candidate (take-home author) | M | T08, T09 | todo |
+| T12 | [Wire the provider client and one ModelStrategy per offered model into the catalog, only when a key is set; pass the key to compose](T12-wire-model-strategies.md) | wiring | candidate (take-home author) | S | T06, T07, T08, T09 | todo |
+| T13 | [Keep every test off the real provider: stub provider in slice support, explicit model.* properties, loopback guard, blocked host, stripped env](T13-test-isolation-harness.md) | tests | candidate (take-home author) | M | T05 | todo |
+| T14 | [Slice-test every provider class end to end: retries, fallbacks, errored reasons, the 27-call worst case and an engine refusal of a model move](T14-slice-provider-failures-and-fallbacks.md) | tests | candidate (take-home author) | M | T10, T12, T13 | todo |
+| T15 | [Slice-test the model-session limit, the pace with thinking time, Start responsiveness, shutdown mid-thought and unaffected non-model games](T15-slice-limits-pace-and-shutdown.md) | tests | candidate (take-home author) | M | T11, T12, T13 | todo |
+| T16 | [Slice-test the sentinel-key search over every output, offered-only provider requests, and identical origins on replay](T16-slice-key-confidentiality-and-replay.md) | tests | candidate (take-home author) | M | T10, T11, T12, T13 | todo |
+| T17 | [Page SCR-01: model strategy and language model pickers, the no-key unavailable state, and the four new create refusals](T17-ui-start-controls-model-pickers.md) | ui | candidate (take-home author) | M | — | todo |
+| T18 | [Page SCR-02: OriginTag on every row, the derived thinking row, the Players line, details-on-follow and the provider errored notices](T18-ui-live-view-origins-and-thinking.md) | ui | candidate (take-home author) | M | T17 | todo |
+| T19 | [System-test a model-against-model game on both real jars against a loopback stub provider, and run the suite in CI with a dummy key set](T19-system-test-and-ci-key-step.md) | tests | candidate (take-home author) | S | T10, T12, T13 | todo |
+| T20 | [Document the model strategy for operators and reviewers: README, architecture-map §Frontend OriginTag, glossary flags](T20-docs-readme-and-map.md) | docs | candidate (take-home author) | S | T12, T18 | todo |
+**Total:** 20 tasks, ~16 person-days (S ≈ 0.5 d, M ≈ 1 d).
