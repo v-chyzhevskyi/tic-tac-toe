@@ -751,6 +751,26 @@
         "docs/features/llm-players/test-plan.md"
       ],
       "source": "docs/features/llm-players/_review/review-2026-12-23-r3.md"
+    },
+    {
+      "id": "T39",
+      "title": "Record T37's no-pace approach in the artifacts and gain CI headroom with shorter test-only engine-failure deadlines (re-review R4-1)",
+      "layer": "tests",
+      "deps": [
+        "T37"
+      ],
+      "acs": [
+        "AC-18"
+      ],
+      "dod": "T37's dod and tracker title describe what was built: NoPaceConfig (a test-only Pacer that never waits) imported only by ProviderFailureSliceTest and KeyConfidentialitySliceTest, which assert no timing. test-plan.md Budget (line 144) names the slices that use NoPaceConfig and says why, and the SliceTestSupport Javadoc (line 34) no longer claims every slice runs at a 0.5 s pace. EngineFailureSliceTest runs with shortened test-only simulation.retry-budget / initial-backoff / max-backoff (via @DynamicPropertySource), and every assertion still checks the same outcome; none is weakened or deleted. Production defaults are unchanged. A fresh `caffeinate -i ./gradlew spotlessCheck compileTestJava test --rerun-tasks` (the machine must not sleep) completes with summed test time clearly below 180 s; record the measured time and EngineFailureSliceTest's before/after in the commit message. If a deadline cannot be shortened without weakening an assertion, stop and ask the owner.",
+      "files_hint": [
+        "docs/features/llm-players/tasks.json",
+        "docs/features/llm-players/tasks/tracker.md",
+        "docs/features/llm-players/test-plan.md",
+        "session-service/src/test/java/com/tictactoe/session/slice/SliceTestSupport.java",
+        "session-service/src/test/java/com/tictactoe/session/slice/EngineFailureSliceTest.java"
+      ],
+      "source": "docs/features/llm-players/_review/review-2026-12-23-r4.md"
     }
   ]
 }
