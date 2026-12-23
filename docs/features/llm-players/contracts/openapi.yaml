@@ -1,0 +1,743 @@
+# Contract for llm-players — DERIVED, not hand-written:
+#   fields + constraints  ← data-model.md (Session Δ, ConfirmedMove Δ, MoveOrigin, LanguageModelName, ErrorReason Δ)
+#                           + auto-play-game data-model.md for everything unchanged
+#   error responses       ← sad.md §6 alt-branches (Critical flows 1–3, Flows 4–5) + §8 Error handling
+#   endpoint list + shape ← spec.md §4 US-01..US-10 / §5 AC-01..AC-19
+# Traceability per field: api-sync-report.md. SSE event contract: events.md.
+#
+# Scope: the session-service API as it stands after this feature. engine-service is unchanged (ADR-0001)
+# and stays specified in ../../auto-play-game/contracts/openapi.yaml (tag `engine`).
+# Every change against auto-play-game is ADDITIVE: new optional request fields, new response fields,
+# new enum values, new error codes. A client that ignores unknown fields keeps working.
+#
+# Deviations from the api-skill defaults (inherited from auto-play-game, recorded in api-sync-report.md):
+#   - Error body = RFC 9457 Problem Details + `code` extension (repo convention).
+#   - No BearerAuth: no authentication by design (spec §6.1). Global `security: []`. The model provider
+#     key is never accepted from a request (spec §6.1); it exists only in operator configuration.
+#   - No Idempotency-Key, no list endpoints, no pagination (unchanged).
+#   - Status rule (owner): business-rule error → 422, resource-state conflict → 409, malformed request → 400.
+openapi: 3.1.0
+
+info:
+  title: llm-players API (session-service)
+  version: 0.2.0
+  description: |
+    The auto-play game gains a third strategy, "model": before each move of a player using it, a hosted
+    language model chosen from the operator's offered list is asked which cell to take, within a bounded
+    per-move thinking budget. When no usable answer arrives in time, the strategy makes its own disclosed
+    fallback move. Every confirmed move records its move origin (strategy, model or fallback, with attempts
+    and thinking time), live on the event stream and in the session details. A permanent provider refusal
+    ends the session as errored with a named reason. Without the operator's model provider key the model
+    strategy is unavailable, and everything else plays as before.
+
+    This API never exposes the key, the language model's raw answer or the provider's own error text
+    (AC-16). Every reason and message in it is the system's own fixed wording. The engine-service API is
+    unchanged and remains the only authority on a game.
+
+servers:
+  - url: http://localhost:8080
+    description: session-service (local run; the only service published in docker compose)
+
+# No authentication (spec §6.1). A session is reachable only by its unguessable id.
+security: []
+
+tags:
+  - name: session
+    description: session-service — strategies and language models, sessions, simulation, live stream (port 8080)
+
+paths:
+  /api/v1/strategies:
+    get:
+      tags: [session]
+      summary: List the offered strategies and language models
+      description: |
+        The StrategyCatalog allow-list plus the model strategy's availability. The page reads it on load to
+        fill the X and O pickers and, for a model player, the language model picker (SCR-01, Critical flow 1).
+        - With a model provider key: `strategies` includes `model`, and `modelStrategy` lists the operator's
+          offered language models **in the operator's order** with the default (AC-19).
+        - Without a key: `strategies` omits `model`, and `modelStrategy` says it is unavailable with the
+          reason "No model provider key is configured." and offers no language model list (AC-13).
+
+        No provider call is made: the key and the models are not checked here (spec §3 non-goal).
+      operationId: listStrategies
+      responses:
+        "200":
+          description: The offered strategies and the model strategy's availability
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StrategyCatalog" }
+              examples:
+                withKey:
+                  summary: A key is configured, two language models are offered (AC-19)
+                  value:
+                    strategies: [random, rule-based, model]
+                    modelStrategy:
+                      id: model
+                      available: true
+                      unavailableReason: null
+                      languageModels: [test/model-a, test/model-b]
+                      defaultLanguageModel: test/model-a
+                noKey:
+                  summary: No model provider key is configured (AC-13)
+                  value:
+                    strategies: [random, rule-based]
+                    modelStrategy:
+                      id: model
+                      available: false
+                      unavailableReason: "No model provider key is configured."
+                      languageModels: null
+                      defaultLanguageModel: null
+        "500":
+          $ref: "#/components/responses/SessionInternalError"
+
+  /api/v1/sessions:
+    post:
+      tags: [session]
+      summary: Create a session
+      description: |
+        Creates a session in state CREATED with a strategy per automated player and, for each model player,
+        its language model. Makes **no** provider call (Start p95 ≤ 300 ms, spec §6). Checked in this order,
+        and a refused create leaves no session and no slot:
+        1. a strategy field missing → 400 `session.invalid_request`;
+        2. a strategy is `model` and no model provider key is configured → 422 `session.model_unavailable` (AC-13);
+        3. a strategy is not offered → 422 `session.unknown_strategy`, with `availableStrategies` (auto-play-game AC-02);
+        4. for X, then O: the strategy is `model` and the language model is missing or not in the offered list
+           → 422 `session.language_model_not_offered`, with `availableLanguageModels` (AC-03, AC-15). A missing
+           choice is **never** replaced by the default here; only the page pre-selects it;
+        5. for X, then O: a language model is named for a player whose strategy is not `model`
+           → 422 `session.language_model_not_allowed` (AC-03);
+        6. the running-session limit (100) is reached → 422 `session.limit_reached` (auto-play-game AC-03);
+        7. the session has a model player and the model-session limit (≤ 5) is reached
+           → 422 `session.model_limit_reached` (AC-14). A create without a model player never gets this.
+
+        Steps 6 and 7 run as one atomic reservation of both slots (data-model §Indexes, Flow 1, Flow 4).
+        Not idempotent, as before: a retried create makes a second, independent session.
+      operationId: createSession
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SessionCreate" }
+            examples:
+              modelAgainstRandom:
+                summary: The model strategy with the default language model for X, random for O (AC-01)
+                value:
+                  strategyX: model
+                  languageModelX: test/model-a
+                  strategyO: random
+              modelAgainstModel:
+                summary: A different offered language model for each player (AC-02)
+                value:
+                  strategyX: model
+                  languageModelX: test/model-a
+                  strategyO: model
+                  languageModelO: test/model-b
+              noModel:
+                summary: Unchanged from auto-play-game; the language model fields are omitted
+                value:
+                  strategyX: rule-based
+                  strategyO: random
+      responses:
+        "201":
+          description: Session created (state CREATED), naming the language model of each model player
+          headers:
+            Location:
+              description: URL of the new session, `/api/v1/sessions/{sessionId}`
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionDetails" }
+              example:
+                id: "00000000-0000-4000-8000-0000000000b1"
+                strategyX: model
+                languageModelX: test/model-a
+                strategyO: random
+                languageModelO: null
+                state: CREATED
+                gameId: null
+                board: [EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY]
+                gameStatus: IN_PROGRESS
+                winner: null
+                winningLine: null
+                moves: []
+                error: null
+                startedAt: null
+                endedAt: null
+        "400":
+          description: Malformed request — body missing, not JSON, a strategy field missing, or a field of the wrong JSON type
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              example:
+                type: "urn:tictactoe:problem:invalid-request"
+                title: Invalid request
+                status: 400
+                detail: "Both strategyX and strategyO are required."
+                code: session.invalid_request
+        "422":
+          description: A business rule refuses the create. No session is created and no slot is held
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              examples:
+                modelUnavailable:
+                  summary: The model strategy without a model provider key (AC-13)
+                  value:
+                    type: "urn:tictactoe:problem:model-unavailable"
+                    title: Model strategy unavailable
+                    status: 422
+                    detail: "No model provider key is configured."
+                    code: session.model_unavailable
+                unknownStrategy:
+                  summary: Unchanged from auto-play-game; with a key, the list includes model
+                  value:
+                    type: "urn:tictactoe:problem:unknown-strategy"
+                    title: Unknown strategy
+                    status: 422
+                    detail: "That strategy is not offered. Available strategies: random, rule-based, model."
+                    code: session.unknown_strategy
+                    availableStrategies: [random, rule-based, model]
+                languageModelNotOffered:
+                  summary: A language model that is not offered, or none, for a model player (AC-03, AC-15)
+                  value:
+                    type: "urn:tictactoe:problem:language-model-not-offered"
+                    title: Language model not offered
+                    status: 422
+                    detail: "Choose an offered language model for each model player. Offered: test/model-a, test/model-b."
+                    code: session.language_model_not_offered
+                    availableLanguageModels: [test/model-a, test/model-b]
+                languageModelNotAllowed:
+                  summary: A language model named for a player whose strategy is not model (AC-03)
+                  value:
+                    type: "urn:tictactoe:problem:language-model-not-allowed"
+                    title: Language model not allowed
+                    status: 422
+                    detail: "A language model can be chosen only with the model strategy."
+                    code: session.language_model_not_allowed
+                limitReached:
+                  summary: Unchanged from auto-play-game
+                  value:
+                    type: "urn:tictactoe:problem:session-limit-reached"
+                    title: Too many games running
+                    status: 422
+                    detail: "Too many games are running. Try again shortly."
+                    code: session.limit_reached
+                modelLimitReached:
+                  summary: The model-session limit is reached (AC-14)
+                  value:
+                    type: "urn:tictactoe:problem:model-session-limit-reached"
+                    title: Too many games with a language model
+                    status: 422
+                    detail: "Too many games with a language model are running. Try again shortly."
+                    code: session.model_limit_reached
+        "500":
+          $ref: "#/components/responses/SessionInternalError"
+
+  /api/v1/sessions/{sessionId}:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      tags: [session]
+      summary: Get a session's details
+      description: |
+        Strategies and the language model of each model player, simulation state, the engine game id, board,
+        game status, the confirmed moves in order **each with its move origin**, the error reason if errored,
+        and when the simulation started and ended (US-02, AC-10, AC-12, Flow 5). The origins are the same as
+        on the live stream, and a retried confirmation shows its origin once (AC-12). A provider-caused error
+        names the model provider, never the engine (AC-10), and never quotes the provider (AC-16).
+      operationId: getSession
+      responses:
+        "200":
+          description: The session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionDetails" }
+              examples:
+                runningWithOrigins:
+                  summary: Model against random, one model move and one strategy move (AC-04)
+                  value:
+                    id: "00000000-0000-4000-8000-0000000000b1"
+                    strategyX: model
+                    languageModelX: test/model-a
+                    strategyO: random
+                    languageModelO: null
+                    state: RUNNING
+                    gameId: "00000000-0000-4000-8000-0000000000a1"
+                    board: [EMPTY, EMPTY, EMPTY, EMPTY, X, EMPTY, EMPTY, EMPTY, O]
+                    gameStatus: IN_PROGRESS
+                    winner: null
+                    winningLine: null
+                    moves:
+                      - seq: 1
+                        player: X
+                        cell: { row: 1, col: 1 }
+                        confirmedAt: "2026-01-01T00:00:02Z"
+                        origin: { kind: MODEL, attempts: 1, thinkingTimeMs: 1840, fallbackReason: null }
+                      - seq: 2
+                        player: O
+                        cell: { row: 2, col: 2 }
+                        confirmedAt: "2026-01-01T00:00:03Z"
+                        origin: { kind: STRATEGY, attempts: null, thinkingTimeMs: null, fallbackReason: null }
+                    error: null
+                    startedAt: "2026-01-01T00:00:00Z"
+                    endedAt: null
+                erroredByProvider:
+                  summary: The provider refused the key on X's first move (AC-09). No fallback, no move recorded
+                  value:
+                    id: "00000000-0000-4000-8000-0000000000b2"
+                    strategyX: model
+                    languageModelX: test/model-a
+                    strategyO: model
+                    languageModelO: test/model-b
+                    state: ERRORED
+                    gameId: "00000000-0000-4000-8000-0000000000a2"
+                    board: [EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY]
+                    gameStatus: IN_PROGRESS
+                    winner: null
+                    winningLine: null
+                    moves: []
+                    error: { kind: PROVIDER_KEY_REFUSED, message: "The model provider refused the key.", rule: null }
+                    startedAt: "2026-01-01T00:00:00Z"
+                    endedAt: "2026-01-01T00:00:01Z"
+        "404":
+          $ref: "#/components/responses/SessionNotFound"
+        "500":
+          $ref: "#/components/responses/SessionInternalError"
+
+  /api/v1/sessions/{sessionId}/start:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    post:
+      tags: [session]
+      summary: Start a session's simulation
+      description: |
+        Unchanged from auto-play-game: CREATED → RUNNING with a compare-and-set, returning at once. For a
+        session with a model player it also returns before any provider call: the first model move is asked
+        in the background right after the engine game is created, and the page shows that player as thinking
+        from this response on (AC-01, AC-17, Critical flow 1). Takes no request body.
+      operationId: startSimulation
+      responses:
+        "202":
+          description: Simulation started (state RUNNING). Follow progress on the event stream
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionDetails" }
+              example:
+                id: "00000000-0000-4000-8000-0000000000b1"
+                strategyX: model
+                languageModelX: test/model-a
+                strategyO: random
+                languageModelO: null
+                state: RUNNING
+                gameId: null
+                board: [EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY]
+                gameStatus: IN_PROGRESS
+                winner: null
+                winningLine: null
+                moves: []
+                error: null
+                startedAt: "2026-01-01T00:00:00Z"
+                endedAt: null
+        "404":
+          $ref: "#/components/responses/SessionNotFound"
+        "409":
+          description: Unchanged — the session is already running, finished or errored (auto-play-game AC-18)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+              example:
+                type: "urn:tictactoe:problem:session-already-started"
+                title: Session already started
+                status: 409
+                detail: "A session plays its game only once."
+                code: session.already_started
+        "500":
+          $ref: "#/components/responses/SessionInternalError"
+
+  /api/v1/sessions/{sessionId}/events:
+    parameters:
+      - $ref: "#/components/parameters/SessionId"
+    get:
+      tags: [session]
+      summary: Follow a session's live event stream (SSE)
+      description: |
+        Unchanged mechanics (auto-play-game ADR-0006): replay the confirmed moves after `Last-Event-ID`, then
+        live `move` events, then the terminal `finished` / `errored` event. Changed payloads: every `move`
+        event carries its move origin, and `errored` has five new provider and strategy kinds. **No new event
+        type:** the page derives the thinking state (ADR-0006). See `events.md`.
+      operationId: streamSessionEvents
+      parameters:
+        - in: header
+          name: Last-Event-ID
+          required: false
+          description: The `id` (= `seq`) of the last `move` event the client received. Absent → replay from move 1
+          schema: { type: integer, minimum: 0, maximum: 9 }
+      responses:
+        "200":
+          description: The event stream (see events.md)
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: SSE frames — `move` (id = seq), `finished`, `errored`, and a heartbeat comment every 15 s
+              example: |
+                id: 1
+                event: move
+                data: {"seq":1,"player":"X","cell":{"row":1,"col":1},"gameStatus":"IN_PROGRESS","confirmedAt":"2026-01-01T00:00:02Z","origin":{"kind":"MODEL","attempts":1,"thinkingTimeMs":1840,"fallbackReason":null}}
+
+                id: 2
+                event: move
+                data: {"seq":2,"player":"O","cell":{"row":2,"col":2},"gameStatus":"IN_PROGRESS","confirmedAt":"2026-01-01T00:00:03Z","origin":{"kind":"STRATEGY","attempts":null,"thinkingTimeMs":null,"fallbackReason":null}}
+
+                id: 3
+                event: move
+                data: {"seq":3,"player":"X","cell":{"row":0,"col":0},"gameStatus":"IN_PROGRESS","confirmedAt":"2026-01-01T00:00:13Z","origin":{"kind":"FALLBACK","attempts":3,"thinkingTimeMs":10000,"fallbackReason":"NO_ANSWER_IN_TIME"}}
+
+                event: errored
+                data: {"kind":"PROVIDER_CREDIT_EXHAUSTED","message":"The model provider credit is exhausted.","rule":null}
+        "404":
+          $ref: "#/components/responses/SessionNotFound"
+        "500":
+          $ref: "#/components/responses/SessionInternalError"
+
+components:
+  parameters:
+    SessionId:
+      in: path
+      name: sessionId
+      required: true
+      description: Session id, `UUID.randomUUID()` generated by the session service. Unguessable, the only way to reach a session
+      schema: { type: string, format: uuid }
+
+  responses:
+    SessionNotFound:
+      description: Unchanged — unknown, made-up, mistyped or retention-expired session. Byte-identical body for every such id and operation
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: "urn:tictactoe:problem:session-not-found"
+            title: Session not found
+            status: 404
+            detail: "This session does not exist or is no longer available."
+            code: session.not_found
+    SessionInternalError:
+      description: Unexpected session-service failure. No stack trace, internal detail, key or provider text is sent
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+          example:
+            type: "about:blank"
+            title: Internal Server Error
+            status: 500
+            code: session.internal_error
+
+  schemas:
+    # ── Error body: RFC 9457 Problem Details + the neutral `code` extension ──
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details (`application/problem+json`). `instance` is never sent. `detail` is always the system's own fixed wording, never provider text (AC-16)
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        code:
+          type: string
+          pattern: "^[a-z_]+\\.[a-z_]+$"
+          description: Machine-stable error code, `module.error_name`
+          enum:
+            - session.invalid_request
+            - session.unknown_strategy
+            - session.limit_reached
+            - session.not_found
+            - session.already_started
+            - session.internal_error
+            - session.model_unavailable           # new, AC-13
+            - session.language_model_not_offered  # new, AC-03, AC-15
+            - session.language_model_not_allowed  # new, AC-03
+            - session.model_limit_reached         # new, AC-14
+        availableStrategies:
+          type: array
+          description: Only on `session.unknown_strategy`. The offered strategies
+          items: { $ref: "#/components/schemas/StrategyId" }
+        availableLanguageModels:
+          type: array
+          description: Only on `session.language_model_not_offered`. The operator's offered language models, in order (AC-03)
+          minItems: 1
+          items: { $ref: "#/components/schemas/LanguageModelName" }
+
+    # ── Shared wire shapes (session-owned copies — project ADR-0002), unchanged ──
+    Player:
+      type: string
+      enum: [X, O]
+    Mark:
+      type: string
+      enum: [X, O, EMPTY]
+    GameStatus:
+      type: string
+      enum: [IN_PROGRESS, WON, DRAW]
+    Cell:
+      type: object
+      description: A cell on the 3×3 board, zero-based
+      required: [row, col]
+      additionalProperties: false
+      properties:
+        row: { type: integer, minimum: 0, maximum: 2 }
+        col: { type: integer, minimum: 0, maximum: 2 }
+    Board:
+      type: array
+      description: 9 marks, row-major (index = row × 3 + col)
+      minItems: 9
+      maxItems: 9
+      items: { $ref: "#/components/schemas/Mark" }
+    WinningLine:
+      oneOf:
+        - type: array
+          minItems: 3
+          maxItems: 3
+          items: { $ref: "#/components/schemas/Cell" }
+        - type: "null"
+    Winner:
+      oneOf:
+        - $ref: "#/components/schemas/Player"
+        - type: "null"
+
+    # ── Strategies and language models ──
+    StrategyId:
+      type: string
+      description: A StrategyCatalog key — `random`, `rule-based`, and `model` only when a model provider key is configured
+      examples: [random, rule-based, model]
+    LanguageModelName:
+      type: string
+      minLength: 1
+      description: |
+        An offered language model's provider id, verbatim and case-sensitive (it may contain `/`, `.`, `-`).
+        In a request this is a free string on purpose: a value outside the offered list is the business error
+        `session.language_model_not_offered` (422), not a schema violation (AC-03)
+      examples: [test/model-a]
+    ModelStrategyAvailability:
+      type: object
+      description: |
+        Whether the model strategy can be chosen, and with which language models (AC-13, AC-19, ADR-0006).
+        `unavailableReason` is set **iff** `available` is false. `languageModels` and `defaultLanguageModel`
+        are set **iff** `available` is true; `defaultLanguageModel` is then one of `languageModels`
+      required: [id, available, unavailableReason, languageModels, defaultLanguageModel]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          const: model
+          description: The model strategy's StrategyId, so the page can show it even while it is unavailable
+        available: { type: boolean }
+        unavailableReason:
+          type: [string, "null"]
+          description: 'Fixed wording. Today the only value is "No model provider key is configured."'
+        languageModels:
+          type: [array, "null"]
+          description: The operator's offered list, in the operator's order, no duplicates (AC-19)
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/LanguageModelName" }
+        defaultLanguageModel:
+          oneOf:
+            - $ref: "#/components/schemas/LanguageModelName"
+            - type: "null"
+    StrategyCatalog:
+      type: object
+      required: [strategies, modelStrategy]
+      additionalProperties: false
+      properties:
+        strategies:
+          type: array
+          description: The strategies a create request may name right now, in display order
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/StrategyId" }
+        modelStrategy: { $ref: "#/components/schemas/ModelStrategyAvailability" }
+
+    # ── Sessions ──
+    SessionCreate:
+      type: object
+      description: |
+        The strategy and language model fields are free strings on purpose: a value outside the offered lists
+        is a business error (422), not a schema violation. `languageModelX` / `languageModelO` are required
+        by rule **iff** that player's strategy is `model`, and refused otherwise (AC-03). Omitting a field
+        and sending null are the same. The key is never part of a request (spec §6.1)
+      required: [strategyX, strategyO]
+      additionalProperties: false
+      properties:
+        strategyX: { $ref: "#/components/schemas/StrategyId" }
+        strategyO: { $ref: "#/components/schemas/StrategyId" }
+        languageModelX:
+          oneOf:
+            - $ref: "#/components/schemas/LanguageModelName"
+            - type: "null"
+        languageModelO:
+          oneOf:
+            - $ref: "#/components/schemas/LanguageModelName"
+            - type: "null"
+    SimulationState:
+      type: string
+      enum: [CREATED, RUNNING, FINISHED, ERRORED]
+    MoveOrigin:
+      type: object
+      description: |
+        Where a confirmed move's cell came from (AC-04, ADR-0006). Invariants:
+        - `STRATEGY` (random, rule-based): `attempts`, `thinkingTimeMs` and `fallbackReason` are null;
+        - `MODEL` (the cell the language model named): `attempts` 1..3, `thinkingTimeMs` 0..10000, `fallbackReason` null;
+        - `FALLBACK` (a random empty cell the model strategy picked itself): `attempts` 1..3, `thinkingTimeMs`
+          0..10000, `fallbackReason` set.
+        The thinking time runs from the moment the move was asked until the usable answer or the fallback
+        move (AC-17), and never exceeds the thinking budget (AC-07). It carries no raw answer, prompt or
+        provider text (AC-16)
+      required: [kind, attempts, thinkingTimeMs, fallbackReason]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [STRATEGY, MODEL, FALLBACK]
+        attempts:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 3
+        thinkingTimeMs:
+          type: [integer, "null"]
+          minimum: 0
+          maximum: 10000
+          description: Thinking time in whole milliseconds (truncated)
+        fallbackReason:
+          type: [string, "null"]
+          enum: [NO_USABLE_ANSWER, NO_ANSWER_IN_TIME, PROVIDER_TEMPORARILY_UNAVAILABLE, null]
+          description: |
+            Set iff kind is FALLBACK. The page shows "no usable answer", "no answer in time" or "the model
+            provider was temporarily unavailable". NO_ANSWER_IN_TIME if the time ran out while an answer was
+            awaited, otherwise the cause of the last failed attempt (AC-04)
+      oneOf:
+        - properties:
+            kind: { const: STRATEGY }
+            attempts: { type: "null" }
+            thinkingTimeMs: { type: "null" }
+            fallbackReason: { type: "null" }
+        - properties:
+            kind: { const: MODEL }
+            attempts: { type: integer }
+            thinkingTimeMs: { type: integer }
+            fallbackReason: { type: "null" }
+        - properties:
+            kind: { const: FALLBACK }
+            attempts: { type: integer }
+            thinkingTimeMs: { type: integer }
+            fallbackReason: { type: string }
+    ConfirmedMove:
+      type: object
+      required: [seq, player, cell, confirmedAt, origin]
+      additionalProperties: false
+      properties:
+        seq: { type: integer, minimum: 1, maximum: 9 }
+        player: { $ref: "#/components/schemas/Player" }
+        cell: { $ref: "#/components/schemas/Cell" }
+        confirmedAt: { type: string, format: date-time }
+        origin: { $ref: "#/components/schemas/MoveOrigin" }
+    SessionError:
+      type: object
+      description: Why a session errored. Repeated unchanged on reconnect and in details. Fixed wording; never the provider's text and, for a provider cause, never the engine (AC-10, AC-16)
+      required: [kind, message, rule]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum:
+            - ENGINE_UNAVAILABLE
+            - GAME_LOST
+            - RULE_REFUSED
+            - PROVIDER_KEY_REFUSED         # new: provider 401 (AC-09)
+            - PROVIDER_CREDIT_EXHAUSTED    # new: provider 402 (AC-09)
+            - PROVIDER_MODEL_UNAVAILABLE   # new: provider 403 / 404 (AC-09)
+            - PROVIDER_FAILED              # new: any other provider failure (AC-10b)
+            - STRATEGY_FAILED              # new: a fault in the model strategy itself (AC-10, AC-10b)
+          description: |
+            The engine kinds are unchanged, also for a model's or fallback move the engine refuses (AC-11).
+            Messages of the new kinds: "The model provider refused the key." / "The model provider credit is
+            exhausted." / "The chosen language model is not available to this key." / "The model provider
+            failed unexpectedly." / "The model strategy failed."
+        message: { type: string }
+        rule:
+          type: [string, "null"]
+          format: uri-reference
+          description: The engine Problem `type` iff kind is RULE_REFUSED, otherwise null (always null for the new kinds)
+    SessionDetails:
+      type: object
+      required:
+        [id, strategyX, languageModelX, strategyO, languageModelO, state, gameId, board, gameStatus,
+         winner, winningLine, moves, error, startedAt, endedAt]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        strategyX: { $ref: "#/components/schemas/StrategyId" }
+        languageModelX:
+          description: The language model chosen for X iff strategyX is model, otherwise null (AC-01)
+          oneOf:
+            - $ref: "#/components/schemas/LanguageModelName"
+            - type: "null"
+        strategyO: { $ref: "#/components/schemas/StrategyId" }
+        languageModelO:
+          description: The language model chosen for O iff strategyO is model, otherwise null
+          oneOf:
+            - $ref: "#/components/schemas/LanguageModelName"
+            - type: "null"
+        state: { $ref: "#/components/schemas/SimulationState" }
+        gameId:
+          type: [string, "null"]
+          format: uuid
+        board: { $ref: "#/components/schemas/Board" }
+        gameStatus: { $ref: "#/components/schemas/GameStatus" }
+        winner: { $ref: "#/components/schemas/Winner" }
+        winningLine: { $ref: "#/components/schemas/WinningLine" }
+        moves:
+          type: array
+          description: Confirmed moves in order, entry i has seq i + 1, each with its origin (AC-12)
+          maxItems: 9
+          items: { $ref: "#/components/schemas/ConfirmedMove" }
+        error:
+          description: Set iff state is ERRORED
+          oneOf:
+            - $ref: "#/components/schemas/SessionError"
+            - type: "null"
+        startedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When the simulation started (CREATED → RUNNING); null while CREATED. New in the wire, already stored (SAD §10 R-1)
+        endedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When the session finished or errored; null until then (SAD §10 R-1)
+
+    # ── SSE event payloads (the `data:` JSON of each event — events.md) ──
+    MoveEvent:
+      type: object
+      description: "`event: move`, `id: <seq>` — one per confirmed move, now with its origin"
+      required: [seq, player, cell, gameStatus, confirmedAt, origin]
+      additionalProperties: false
+      properties:
+        seq: { type: integer, minimum: 1, maximum: 9 }
+        player: { $ref: "#/components/schemas/Player" }
+        cell: { $ref: "#/components/schemas/Cell" }
+        gameStatus: { $ref: "#/components/schemas/GameStatus" }
+        confirmedAt: { type: string, format: date-time }
+        origin: { $ref: "#/components/schemas/MoveOrigin" }
+    FinishedEvent:
+      type: object
+      description: "`event: finished`, no id — unchanged"
+      required: [gameStatus, winner, winningLine]
+      additionalProperties: false
+      properties:
+        gameStatus:
+          type: string
+          enum: [WON, DRAW]
+        winner: { $ref: "#/components/schemas/Winner" }
+        winningLine: { $ref: "#/components/schemas/WinningLine" }
+    ErroredEvent:
+      description: "`event: errored`, no id — the session ended as errored, now also for provider and strategy causes"
+      $ref: "#/components/schemas/SessionError"

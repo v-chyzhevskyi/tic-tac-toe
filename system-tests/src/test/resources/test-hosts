@@ -1,0 +1,7 @@
+# Test-only hosts file (ADR-0007). While tests run, the JDK resolves names only from this file
+# (-Djdk.net.hosts.file), so the real model provider's host maps to an unroutable address
+# (TEST-NET-1, RFC 5737) and even a hard-coded URL cannot reach it.
+127.0.0.1 localhost
+::1 localhost
+192.0.2.1 api.together.ai
+192.0.2.1 www.api.together.ai

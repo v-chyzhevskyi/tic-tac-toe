@@ -43,6 +43,71 @@ docker compose exec engine bash -c 'exec 3<>/dev/tcp/localhost/8081 &&
   printf "GET /api/v1/games/<gameId> HTTP/1.0\r\n\r\n" >&3 && cat <&3'
 ```
 
+## Model players (optional, paid)
+
+Besides `random` and `rule-based`, a player can use the `model` strategy: each move asks a language
+model from [Together AI](https://www.together.ai/) for a cell. The page shows where every move came
+from (`strategy`, `model · 1 attempt · 1.8 s`, or `fallback · … · no answer in time`) and
+"#N X is thinking…" while a model player is choosing. Each model move gets one thinking budget
+(10 s, at most 3 attempts, 5 s per attempt). If no usable answer arrives in time, the move is a
+random empty cell, labelled as a fallback. A refused key, exhausted credit or an unavailable model
+ends the game with that reason.
+
+**Without a key nothing changes.** The page lists `model (unavailable)` as a disabled option and
+reads "Model strategy unavailable: No model provider key is configured." Random and rule-based
+games play as before, and no test or start-up ever calls the provider.
+
+**With a key.** The key is read from `MODEL_PROVIDER_KEY` only. A `TOGETHER_API_KEY` already in
+your shell is never picked up on its own. Type the key without echoing it, or keep it in a file
+outside the repository:
+
+```bash
+read -rs MODEL_PROVIDER_KEY && export MODEL_PROVIDER_KEY
+./run.sh                    # or: docker compose up --build
+
+# or, from an env file outside the repository holding MODEL_PROVIDER_KEY=<your key>:
+set -a; . ~/.config/tictactoe/model.env; set +a
+```
+
+Compose passes `MODEL_PROVIDER_KEY` to the session service only. The key is never logged, shown,
+or written to a file by the services. Every call costs money, so **set a spend cap with the
+provider as well**: a game asks for at most 27 answers, and at most 5 games with a model player
+run at once.
+
+**The offered language models** are `model.offered` (in display order) and `model.default` in
+`session-service/src/main/resources/application.yml`. You can replace them without editing that
+file, for example `MODEL_OFFERED=org/model-one,org/model-two MODEL_DEFAULT=org/model-one ./run.sh`.
+Every offered model must support structured output (a JSON schema in `response_format`): the cell
+is asked for as `{"cell": n}` and read strictly. Every request also turns thinking off
+(`"reasoning": {"enabled": false}`). A thinking model would otherwise spend the whole answer budget
+on reasoning and never reach the cell. The provider is only ever asked for an offered
+model. A crafted request naming another model is refused.
+
+**Limits you may only lower** (start-up refuses a value outside its range, naming the setting):
+
+| Setting | Default | Allowed |
+|---|---|---|
+| `model.attempts` | 3 | 1–3 |
+| `model.thinking-time` | 10s | 1s–10s |
+| `model.attempt-limit` | 5s | 1s–10s, and not above the thinking time |
+| `model.session-limit` | 5 | 1–5 sessions with a model player at once |
+
+**Diagnosing a live provider.** If every model move falls back, the WARN lines name the cause of
+each attempt (`unusable answer`, `no answer in time`, `temporary RATE_LIMITED`, `empty content
+(finish_reason=length)`). For the raw exchange, turn on DEBUG for the connector:
+
+```bash
+LOGGING_LEVEL_COM_TICTACTOE_SESSION_ADAPTERS_OUT_MODEL=DEBUG \
+LOGGING_LEVEL_COM_TICTACTOE_SESSION_APP_MODELSTRATEGY=DEBUG ./run.sh
+```
+
+DEBUG logs the prompt, every response status and body (cut at 2048 characters, with any run of the
+key redacted) and the reason each answer was unusable. It is off by default because raw model and
+provider text stays out of normal logs (AC-16). Turn it off again after diagnosing.
+
+A wrong `model.base-url` also yields 404 from whatever answers there, which reads as "The chosen
+language model is not available to this key." Check the URL before suspecting the key.
+
 ## How to test
 
 ```bash
@@ -55,9 +120,14 @@ One command runs every tier, with no Docker:
 | Tier | What it covers |
 |---|---|
 | Unit | Domain rules and use cases in plain JUnit: move validation, win/draw, strategies, the retry budget, the session lifecycle, retention. |
-| Service slice | Each service booted on a random port. The session service runs against a WireMock engine that can fail, refuse, lose a game or drop a confirmation: outages are retried within the budget, refusals end the session at once, 20 parallel sessions never mix moves, and exactly 100 sessions are accepted at once. |
+| Service slice | Each service booted on a random port. The session service runs against a WireMock engine that can fail, refuse, lose a game or drop a confirmation: outages are retried within the budget, refusals end the session at once, 20 parallel sessions never mix moves, and exactly 100 sessions are accepted at once. A loopback stub model provider covers every provider status, the thinking budget, the 27-call worst case, the model-session limit, shutdown mid-thinking and key confidentiality. |
 | Page component | The real `index.html` in headless Chromium (Playwright), against a scripted session API and SSE stream: start, live moves, result, reconnect, errors, and the "session unavailable" view. |
-| System | Both real jars as processes: full games at the default pace, first move within 2 s, a game within 15 s, live delay p95 ≤ 500 ms, and the session's view equals the engine's. |
+| System | Both real jars as processes: full games at the default pace, first move within 2 s, a game within 15 s, live delay p95 ≤ 500 ms, and the session's view equals the engine's. A model against model game against a loopback stub provider. |
+
+No test reaches the real model provider: the test JVMs drop every `MODEL_*` variable, resolve the
+provider's host to an unroutable address, and refuse to start a context whose `model.base-url` is
+not on loopback. CI runs the suite a second time with a dummy `MODEL_PROVIDER_KEY` set and expects
+the same results.
 
 The first run downloads Playwright's headless Chromium (about 150 MB, cached in the user's home
 folder afterwards), so it needs network once. `./gradlew :session-service:installPlaywrightBrowsers`
@@ -84,14 +154,15 @@ The page uses the session service only:
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/v1/strategies` | Strategies on offer (`random`, `rule-based`) |
-| POST | `/api/v1/sessions` | Create a session with a strategy for X and O |
+| GET | `/api/v1/strategies` | Strategies on offer (`random`, `rule-based`, and `model` with a key), plus the model strategy's availability and offered language models |
+| POST | `/api/v1/sessions` | Create a session with a strategy for X and O, and a language model for each model player |
 | POST | `/api/v1/sessions/{id}/start` | Start its game in the background (202) |
 | GET | `/api/v1/sessions/{id}` | The session: state, confirmed moves, board, result or error |
 | GET | `/api/v1/sessions/{id}/events` | SSE: one `move` per confirmed move, then `finished` or `errored`. Honours `Last-Event-ID` |
 
 Errors are RFC 9457 Problem Details. The full contract is in
-[`docs/features/auto-play-game/contracts/openapi.yaml`](docs/features/auto-play-game/contracts/openapi.yaml).
+[`docs/features/llm-players/contracts/openapi.yaml`](docs/features/llm-players/contracts/openapi.yaml)
+(it extends [`auto-play-game`'s](docs/features/auto-play-game/contracts/openapi.yaml)).
 
 ## Design decisions
 

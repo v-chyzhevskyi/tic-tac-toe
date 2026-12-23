@@ -1,6 +1,10 @@
 package com.tictactoe.session.adapters.in.web;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.tictactoe.session.domain.LanguageModelNotAllowedException;
+import com.tictactoe.session.domain.LanguageModelNotOfferedException;
+import com.tictactoe.session.domain.ModelSessionLimitReachedException;
+import com.tictactoe.session.domain.ModelUnavailableException;
 import com.tictactoe.session.domain.SessionAlreadyStartedException;
 import com.tictactoe.session.domain.SessionLimitReachedException;
 import com.tictactoe.session.domain.SessionNotFoundException;
@@ -35,10 +39,11 @@ class ProblemDetailsAdvice {
       int status,
       String detail,
       String code,
-      List<String> availableStrategies) {
+      List<String> availableStrategies,
+      List<String> availableLanguageModels) {
 
     Problem(String type, String title, int status, String detail, String code) {
-      this(type, title, status, detail, code, null);
+      this(type, title, status, detail, code, null, null);
     }
   }
 
@@ -66,7 +71,52 @@ class ProblemDetailsAdvice {
             422,
             e.getMessage(),
             "session.unknown_strategy",
-            e.availableStrategies()));
+            e.availableStrategies(),
+            null));
+  }
+
+  @ExceptionHandler(ModelUnavailableException.class)
+  ResponseEntity<Problem> modelUnavailable(ModelUnavailableException e) {
+    return unprocessable("model-unavailable", "Model strategy unavailable", e, "model_unavailable");
+  }
+
+  @ExceptionHandler(LanguageModelNotOfferedException.class)
+  ResponseEntity<Problem> languageModelNotOffered(LanguageModelNotOfferedException e) {
+    return respond(
+        HttpStatus.UNPROCESSABLE_CONTENT,
+        new Problem(
+            URN + "language-model-not-offered",
+            "Language model not offered",
+            422,
+            e.getMessage(),
+            "session.language_model_not_offered",
+            null,
+            e.availableLanguageModels()));
+  }
+
+  @ExceptionHandler(LanguageModelNotAllowedException.class)
+  ResponseEntity<Problem> languageModelNotAllowed(LanguageModelNotAllowedException e) {
+    return unprocessable(
+        "language-model-not-allowed",
+        "Language model not allowed",
+        e,
+        "language_model_not_allowed");
+  }
+
+  @ExceptionHandler(ModelSessionLimitReachedException.class)
+  ResponseEntity<Problem> modelLimitReached(ModelSessionLimitReachedException e) {
+    return unprocessable(
+        "model-session-limit-reached",
+        "Too many games with a language model",
+        e,
+        "model_limit_reached");
+  }
+
+  private static ResponseEntity<Problem> unprocessable(
+      String type, String title, RuntimeException e, String code) {
+    return respond(
+        HttpStatus.UNPROCESSABLE_CONTENT,
+        new Problem(URN + type, title, 422, e.getMessage(), "session." + code));
   }
 
   @ExceptionHandler(SessionLimitReachedException.class)

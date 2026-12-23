@@ -7,7 +7,12 @@ import java.time.Instant;
 
 /** {@code event: move} payload (events.md). */
 public record MoveEventDto(
-    int seq, Player player, CellDto cell, GameStatus gameStatus, Instant confirmedAt) {
+    int seq,
+    Player player,
+    CellDto cell,
+    GameStatus gameStatus,
+    Instant confirmedAt,
+    MoveOriginDto origin) {
 
   public static MoveEventDto of(FeedEvent.Move move) {
     return new MoveEventDto(
@@ -15,6 +20,7 @@ public record MoveEventDto(
         move.move().player(),
         CellDto.of(move.move().cell()),
         move.gameStatus(),
-        move.move().confirmedAt());
+        move.move().confirmedAt(),
+        MoveOriginDto.of(move.move().origin()));
   }
 }

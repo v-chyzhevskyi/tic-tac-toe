@@ -51,7 +51,7 @@ class SessionController {
 
   @GetMapping("/strategies")
   StrategyCatalogDto strategies() {
-    return new StrategyCatalogDto(catalog.names());
+    return StrategyCatalogDto.of(catalog);
   }
 
   @PostMapping("/sessions")
@@ -59,11 +59,21 @@ class SessionController {
     if (request.strategyX() == null || request.strategyO() == null) {
       throw new InvalidSessionRequestException();
     }
-    Session session = createSession.execute(request.strategyX(), request.strategyO());
+    Session session =
+        createSession.execute(
+            request.strategyX(),
+            request.languageModelX(),
+            request.strategyO(),
+            request.languageModelO());
     return withSessionId(
         session.id(),
         () -> {
-          log.info("Session created: X={}, O={}", session.strategyX(), session.strategyO());
+          log.info(
+              "Session created: X={}{}, O={}{}",
+              session.strategyX(),
+              session.languageModelX() == null ? "" : " (" + session.languageModelX() + ")",
+              session.strategyO(),
+              session.languageModelO() == null ? "" : " (" + session.languageModelO() + ")");
           return ResponseEntity.created(URI.create("/api/v1/sessions/" + session.id()))
               .body(SessionDetailsDto.of(session));
         });

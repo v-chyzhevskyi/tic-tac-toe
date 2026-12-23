@@ -8,6 +8,8 @@ import com.tictactoe.session.app.SessionFeed;
 import com.tictactoe.session.app.SessionRepository;
 import com.tictactoe.session.domain.ErrorReason;
 import com.tictactoe.session.domain.GameStatus;
+import com.tictactoe.session.domain.MoveOrigin;
+import com.tictactoe.session.domain.MoveOriginFixtures;
 import com.tictactoe.session.domain.Session;
 import com.tictactoe.session.domain.SessionFixtures;
 import java.net.URI;
@@ -180,19 +182,98 @@ class SessionStreamControllerTest {
     assertThat(periodic.comment()).isEqualTo("keep-alive");
   }
 
+  @Test
+  void eachOriginKindIsOnTheWireIdenticallyLiveReplayedAndInTheDetails() throws Exception {
+    UUID id =
+        running(
+            SessionFixtures.createdWithModels(
+                SessionFixtures.MODEL, SessionFixtures.MODEL_A, SessionFixtures.RANDOM, null));
+    BlockingQueue<Frame> live = open(id, null);
+    publishNext(id, MoveOrigin.model(2, Duration.ofNanos(1_840_900_000)));
+    publishNext(id, MoveOrigin.strategy());
+    publishNext(id, MoveOriginFixtures.worstCase());
+    List<String> liveData =
+        List.of(nextEvent(live).data(), nextEvent(live).data(), nextEvent(live).data());
+
+    BlockingQueue<Frame> replay = open(id, null);
+    List<String> replayData =
+        List.of(nextEvent(replay).data(), nextEvent(replay).data(), nextEvent(replay).data());
+
+    assertThat(replayData).isEqualTo(liveData);
+    assertThat(json.readTree(liveData.get(0)).get("origin"))
+        .isEqualTo(
+            json.readTree(
+                "{\"kind\":\"MODEL\",\"attempts\":2,\"thinkingTimeMs\":1840,\"fallbackReason\":null}"));
+    assertThat(json.readTree(liveData.get(1)).get("origin"))
+        .isEqualTo(
+            json.readTree(
+                "{\"kind\":\"STRATEGY\",\"attempts\":null,\"thinkingTimeMs\":null,\"fallbackReason\":null}"));
+    assertThat(json.readTree(liveData.get(2)).get("origin"))
+        .isEqualTo(
+            json.readTree(
+                "{\"kind\":\"FALLBACK\",\"attempts\":3,\"thinkingTimeMs\":10000,"
+                    + "\"fallbackReason\":\"NO_ANSWER_IN_TIME\"}"));
+
+    JsonNode details = json.readTree(get("/api/v1/sessions/" + id, "application/json").body());
+    for (int i = 0; i < 3; i++) {
+      assertThat(details.get("moves").get(i).get("origin"))
+          .isEqualTo(json.readTree(liveData.get(i)).get("origin"));
+    }
+    assertThat(details.get("languageModelX").asString()).isEqualTo("test/model-a");
+    assertThat(details.get("languageModelO").isNull()).isTrue();
+    assertThat(details.get("startedAt").asString()).endsWith("Z");
+    assertThat(details.get("endedAt").isNull()).isTrue();
+  }
+
+  @Test
+  void aProviderErroredReasonNamesItsKindWithNoRule() throws Exception {
+    UUID id =
+        running(
+            SessionFixtures.createdWithModels(
+                SessionFixtures.MODEL, SessionFixtures.MODEL_A, SessionFixtures.RANDOM, null));
+    publishNext(id, MoveOrigin.model(1, Duration.ofMillis(900)));
+    feed.publishEnd(
+        id,
+        () -> sessions.update(id, s -> s.error(ErrorReason.providerKeyRefused(), Instant.now())));
+
+    List<Frame> frames = readUntilClosed(id, null);
+
+    JsonNode errored = json.readTree(frames.getLast().data());
+    assertThat(frames.getLast().event()).isEqualTo("errored");
+    assertThat(errored.get("kind").asString()).isEqualTo("PROVIDER_KEY_REFUSED");
+    assertThat(errored.get("message").asString()).isEqualTo("The model provider refused the key.");
+    assertThat(errored.has("rule")).isTrue();
+    assertThat(errored.get("rule").isNull()).isTrue();
+    JsonNode details = json.readTree(get("/api/v1/sessions/" + id, "application/json").body());
+    assertThat(details.get("error")).isEqualTo(errored);
+    assertThat(details.get("endedAt").asString()).endsWith("Z");
+  }
+
   // --- helpers -------------------------------------------------------------------------------
 
   /** A session moved to RUNNING with a game id, without launching the background loop. */
   private UUID running() {
-    Session created =
+    return running(
         Session.create(
-            UUID.randomUUID(), SessionFixtures.RANDOM, SessionFixtures.RANDOM, Instant.now());
-    sessions.create(created, Integer.MAX_VALUE);
+            UUID.randomUUID(),
+            SessionFixtures.RANDOM,
+            null,
+            SessionFixtures.RANDOM,
+            null,
+            Instant.now()));
+  }
+
+  private UUID running(Session created) {
+    sessions.create(created, Integer.MAX_VALUE, Integer.MAX_VALUE);
     sessions.update(created.id(), s -> s.start(Instant.now()).attachGame(UUID.randomUUID()));
     return created.id();
   }
 
   private void publishNext(UUID id) {
+    publishNext(id, MoveOrigin.strategy());
+  }
+
+  private void publishNext(UUID id, MoveOrigin origin) {
     feed.publishMove(
         id,
         () ->
@@ -208,7 +289,7 @@ class SessionStreamControllerTest {
                         new com.tictactoe.session.domain.Confirmation(
                             9, c.player(), c.cell(), c.board(), GameStatus.DRAW, null, null);
                   }
-                  return s.record(c, Instant.now());
+                  return s.record(c, origin, Instant.now());
                 }));
   }
 

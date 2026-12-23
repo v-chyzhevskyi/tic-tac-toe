@@ -11,6 +11,12 @@ dependencies {
     testImplementation(libs.playwright)
 }
 
+// Test isolation (ADR-0007): no test sees the operator's key or can resolve the real provider.
+tasks.withType<Test>().configureEach {
+    environment = environment.filterKeys { !it.startsWith("MODEL_") }
+    systemProperty("jdk.net.hosts.file", file("src/test/resources/test-hosts").absolutePath)
+}
+
 tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar") {
     archiveFileName = "session-service.jar"
 }

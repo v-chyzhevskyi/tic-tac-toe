@@ -126,6 +126,14 @@ public class SessionFeed {
     }
   }
 
+  /**
+   * Completes every open stream, with no event: at shutdown, once the simulations are stopped, so
+   * the server never waits on a stream that would otherwise stay open (spec §6 Shutdown).
+   */
+  public void closeAll() {
+    List.copyOf(channels.keySet()).forEach(this::close);
+  }
+
   /** Completes every follower of a session that no longer exists (removed by retention). */
   public void close(UUID sessionId) {
     Channel channel = channels.remove(sessionId);

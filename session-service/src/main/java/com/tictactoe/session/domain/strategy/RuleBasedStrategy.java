@@ -3,6 +3,7 @@ package com.tictactoe.session.domain.strategy;
 import com.tictactoe.session.domain.Board;
 import com.tictactoe.session.domain.Cell;
 import com.tictactoe.session.domain.Mark;
+import com.tictactoe.session.domain.MoveOrigin;
 import com.tictactoe.session.domain.Player;
 import java.util.List;
 import java.util.Optional;
@@ -21,13 +22,15 @@ public final class RuleBasedStrategy implements Strategy {
   };
 
   @Override
-  public Cell choose(Board board, Player me) {
+  public ProposedMove choose(Board board, Player me) {
     Strategy.requireEmptyCell(board);
-    return completing(board, me)
-        .or(() -> completing(board, me.opponent()))
-        .or(() -> free(board, List.of(CENTRE)))
-        .or(() -> free(board, CORNERS))
-        .orElseGet(() -> board.emptyCells().getFirst());
+    Cell cell =
+        completing(board, me)
+            .or(() -> completing(board, me.opponent()))
+            .or(() -> free(board, List.of(CENTRE)))
+            .or(() -> free(board, CORNERS))
+            .orElseGet(() -> board.emptyCells().getFirst());
+    return new ProposedMove(cell, MoveOrigin.strategy());
   }
 
   /** The first empty cell that would give {@code player} three in a row. */
