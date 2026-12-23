@@ -13,7 +13,16 @@ final class ChatDtos {
       String model,
       List<Message> messages,
       @JsonProperty("response_format") ResponseFormat responseFormat,
-      @JsonProperty("max_tokens") int maxTokens) {}
+      @JsonProperty("max_tokens") int maxTokens,
+      Reasoning reasoning) {}
+
+  /**
+   * Together's switch for hybrid thinking models. Thinking stays off: a thinking model writes its
+   * reasoning into {@code content} and spends {@code max_tokens} on it before any JSON.
+   */
+  record Reasoning(boolean enabled) {}
+
+  static final Reasoning NO_REASONING = new Reasoning(false);
 
   record Message(String role, String content) {}
 

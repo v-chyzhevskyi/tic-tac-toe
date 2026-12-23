@@ -54,6 +54,7 @@ When goals conflict, the lower number wins. For example, the page says "the mode
   - Error body: `{"error": {"message", "type", "param", "code"}}`. The `type` and `code` values for 401, 402 and 429 are not documented.
   - Rate limiting (429) and exhausted credit (402) have different statuses here.
   - Structured output (`response_format` with a JSON schema) is supported per model.
+  - Hybrid thinking models (Qwen3.5 among them) think by default, and their reasoning counts against `max_tokens`. The request turns this off with `"reasoning": {"enabled": false}` (ADR-0005 amendment, found against the live provider at `ship`).
   - No `Retry-After` header and no latency figures are documented.
 
 **Organisational.**

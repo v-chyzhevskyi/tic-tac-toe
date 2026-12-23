@@ -279,6 +279,20 @@ class TogetherLanguageModelTest {
   }
 
   @Test
+  void theRequestTurnsReasoningOffSoAThinkingModelAnswersWithTheCellWithinMaxTokens() {
+    // a hybrid model thinks by default, writes its reasoning into content and spends max_tokens
+    // on it (seen live: finish_reason=length, reasoning_tokens=64), so it never reaches the JSON
+    replyWith(200, completion("\"{\\\"cell\\\": 5}\""));
+
+    client.ask(MODEL, PROMPT);
+
+    JsonNode body =
+        JSON.readTree(
+            provider.findAll(postRequestedFor(urlEqualTo(PATH))).getFirst().getBodyAsString());
+    assertThat(body.get("reasoning")).isEqualTo(JSON.readTree("{\"enabled\":false}"));
+  }
+
+  @Test
   void neitherTheKeyNorAnyBodyIsLogged(CapturedOutput output) {
     for (int status : new int[] {401, 400, 500, 200}) {
       replyWith(status, status == 200 ? "garbage " + KEY.value() : errorBody());

@@ -39,6 +39,8 @@ A pure `AnswerReader` in `domain` trims, then requires:
 
 Each failure has its own reason, which goes into the next prompt: "not a JSON object with one integer cell", "cell 10 is off the board", "cell 5 is already taken". A code fence or a second property makes the answer unusable. The prompt numbers the cells 1–9 row by row; the session maps n to `Cell.ofIndex(n − 1)`.
 
+**Amendment (2026-12-23, found at `ship`):** every request also sends `"reasoning": {"enabled": false}`. Against the live provider, `Qwen/Qwen3.5-9B` thinks by default. It wrote its reasoning into `content` ("Thinking Process: …"), the schema did not hold while it was thinking, and it used up all 64 `max_tokens` on that reasoning (`finish_reason: length`, `reasoning_tokens: 64`). So every attempt was unusable, and every model move fell back. With thinking off, the same model answers `{"cell": 9}` in 7 tokens and about 0.2 s, with `finish_reason: stop`. The stub provider in the tests always answered clean JSON, so the suite could not see this. Raising `max_tokens` was rejected: it would cost more per move and still eat into the thinking budget.
+
 ## Consequences
 
 **Positive**
@@ -46,6 +48,7 @@ Each failure has its own reason, which goes into the next prompt: "not a JSON ob
 - The raw answer is used only inside the reader and never stored or logged (AC-16).
 
 **Negative**
+- Every offered language model has to accept `reasoning.enabled=false` (Together's switch for hybrid thinking models) as well as structured output. If a model rejects either with a 400, that is classified as unexpected and errors the session, which shows up at once in the first move.
 - Every offered language model has to support structured output. A model without it may answer 400, which is classified as unexpected and errors the session (ADR-0004). The README says so next to the offered-list setting.
 
 **Neutral**

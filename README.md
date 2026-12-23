@@ -78,7 +78,9 @@ run at once.
 `session-service/src/main/resources/application.yml`. You can replace them without editing that
 file, for example `MODEL_OFFERED=org/model-one,org/model-two MODEL_DEFAULT=org/model-one ./run.sh`.
 Every offered model must support structured output (a JSON schema in `response_format`): the cell
-is asked for as `{"cell": n}` and read strictly. The provider is only ever asked for an offered
+is asked for as `{"cell": n}` and read strictly. Every request also turns thinking off
+(`"reasoning": {"enabled": false}`). A thinking model would otherwise spend the whole answer budget
+on reasoning and never reach the cell. The provider is only ever asked for an offered
 model. A crafted request naming another model is refused.
 
 **Limits you may only lower** (start-up refuses a value outside its range, naming the setting):

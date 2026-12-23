@@ -78,7 +78,8 @@ public class TogetherLanguageModel implements LanguageModel {
             model.value(),
             List.of(new Message("system", prompt.system()), new Message("user", prompt.user())),
             ChatDtos.CELL,
-            MAX_TOKENS);
+            MAX_TOKENS,
+            ChatDtos.NO_REASONING);
     if (log.isDebugEnabled()) {
       log.debug(
           "Model provider request: model={}, max_tokens={}, prompt={}",
