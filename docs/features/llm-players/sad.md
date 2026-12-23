@@ -394,29 +394,61 @@ ADR files live under `docs/features/llm-players/adr/NNNN-<title>.md`.
 
 ## 10. Quality requirements
 
-<!-- 🎯 Why: the QUALITY TREE — take a goal from §1 and break it into concrete leaves: tests,
-     metrics, configs, drills. ⭐ Without §10, §1 is a manifesto. With §10 each declaration maps
-     to something PROVABLE.
-     📋 Write: per §1 goal — When / Then / How-verify. Numbers from spec §6 NFR VERBATIM (don't
-     round ≤250ms to ≤300ms — that's a critic F6 hit).
-     📌 e.g. «p95 ≤ 500 ms on a block update, verified by a 100 req/s load test». -->
+Each §1 goal expanded into testable scenarios. Every number is quoted verbatim from spec §6. Every "How verify" names a concrete test in the tier the repo convention gives it, and **none of them contacts the real provider**:
+- **unit:** plain JUnit 5 + AssertJ, with `MutableClock`;
+- **slice:** `@SpringBootTest(RANDOM_PORT)` against a WireMock engine **and** a WireMock provider;
+- **page:** Playwright against a scripted `HttpServer`;
+- **system:** `system-tests/`, both real jars plus a loopback stub provider.
 
-Each top-3 goal from §1 expanded into a full scenario:
+**QG-1. Bounded, honest containment of the provider**
+- **When:** a model player's move is asked and the provider answers usably, unusably, late, with a temporary failure, with a permanent refusal or with something unlisted, or never; or more Starts with a model player arrive than the limit allows; or the service is shut down while a model player is thinking.
+- **Then:**
+  - Thinking budget: "≤ 3 attempts and ≤ 10 s from the moment the move is asked (right after the previous confirmed move, or after the game starts for move 1, AC-17) until a usable answer or a fallback move, including an answer still in flight".
+  - Calls: "≤ 27 provider calls per game (9 moves × 3 attempts), never more".
+  - Classification: "100% of the provider's temporary failure classes lead to a retry or a fallback move, 100% of its permanent ones to errored, and every other provider failure to errored as well (AC-10b), as listed in design" (the ADR-0004 table).
+  - Model-session limit: "≤ 5 sessions with a model player created or running at once".
+  - Game duration: "≤ 100 s worst case (9 moves × 10 s thinking budget + pace and engine time)".
+  - Shutdown: "a model wait interrupted by shutdown never produces a fallback move or an engine call … the service stops ≤ 2 s after the shutdown signal, even while a model player is thinking".
+  - A permanent refusal names which of the three it was, and no reason ever names the engine for a provider failure (AC-09, AC-10).
+- **How verify:**
+  - Unit `ThinkingBudgetTest` with `MutableClock`: attempts and deadline, the deadline passing while an answer is awaited, the fallback reason rule of AC-04.
+  - Unit `AnswerReaderTest`: one case per AC-06 shape (whitespace trimmed; a full stop, a word, a code fence, a second property, a string or `5.0` value, off the board, occupied → unusable with its reason).
+  - Unit `ModelStrategyTest` with a fake `LanguageModel`: retry with the reason (AC-05), temporary failure (AC-08), fallback (AC-07), permanent and unexpected → `StrategyFailure` (AC-09, AC-10b), interrupt → `InterruptedException` with no fallback.
+  - Slice tests, **one per row of the ADR-0004 table**: 401, 402, 403, 404, 429, 500, 503, 504, 524, 529, 400, an unknown status, a malformed 200, a connection fault, and a delay beyond the attempt limit.
+  - A slice worst-case game, where the stub always answers unusably, asserts exactly 27 stubbed calls and a finished game.
+  - A slice limit test: the 6th Start with a model player is refused, concurrent creates never exceed 5, and a random-only Start still succeeds.
+  - A slice shutdown test: close the context while the stub holds an answer, then assert no fallback, no engine call, and the context closed within 2 s.
+  - A slice engine-refusal test for a model move (AC-11).
 
-**QG-1. <quality attribute>**
-- **When:** <trigger condition>
-- **Then:** <expected behaviour with numbers from spec §6 NFR>
-- **How verify:** <test / chaos drill / load test / metric>
+**QG-2. The key and the provider's text stay private**
+- **When:** sessions with model players run with a key set, including ones that fall back or error because of the provider, and anyone reads the page, a move event, session details, an error reason or the logs.
+- **Then:** "0 occurrences of the key, whole or in part, in logs, events, session details or the page; "in part" means any 4 or more consecutive characters of the key" (spec §6 Key confidentiality). No raw answer and no provider text either (AC-16). The provider is only ever asked for an offered language model (AC-15).
+- **How verify:**
+  - The spec's own measurement: a test "runs a full model game with a generated sentinel key whose characters cannot collide with normal output (UUIDs, log text), and searches every captured output for any 4-character run of it". It runs as a slice test (captured log appender, SSE stream, details JSON, Problem bodies), including one game errored by a 401 and one with a fallback.
+  - `ModelPropertiesTest`: `toString()` and every start-up failure message contain `[redacted]` and no part of the key (ADR-0007).
+  - AC-15: a slice test with a crafted create request naming an unoffered model asserts a 422 and zero stubbed calls. The stub's request journal after every model test shows only offered model names.
 
-**QG-2. <quality attribute>**
-- **When:** <trigger>
-- **Then:** <expected>
-- **How verify:** <how>
+**QG-3. Transparent moves**
+- **When:** a demo viewer follows a session with or without a model player, live or after a reload, reconnect or second tab.
+- **Then:** "the page shows "thinking" for a model player within 500 ms of Start, or of the previous confirmed move" (spec §6 First sign of life). Every confirmed move shows the same origin, attempts and thinking time live and after a reload, and shows it once (AC-04, AC-12). "Start responsiveness p95, any pairing ≤ 300 ms (no provider call before the session is created)". The pause after a model move is the pace minus the thinking time (AC-17).
+- **How verify:**
+  - Page component test against the scripted server: the thinking state appears within 500 ms of the scripted Start response and of each scripted `move` event, and the origin column renders "strategy", "model" with attempts and time, and "fallback" with its reason.
+  - Slice reconnect test with `Last-Event-ID`: replayed moves carry identical origins. A retried confirmation records one origin.
+  - Slice timing assertion on Start, p95 ≤ 300 ms, with the stub provider set to a 10 s delay (proves no provider call before the session exists).
+  - Slice AC-17 test: the stub records each request's arrival, which comes right after the previous confirmation, and the next engine submit arrives about the pace minus the stub's delay later, never a full extra pace.
 
-**QG-3. <quality attribute>**
-- **When:** <trigger>
-- **Then:** <expected>
-- **How verify:** <how>
+**QG-4. Reviewable without a key**
+- **When:** a hiring reviewer runs the single test command from a clean checkout, with or without `MODEL_PROVIDER_KEY` in the environment, or plays non-model games while model sessions are thinking.
+- **Then:** "0 calls to the real provider from the test suite, regardless of the environment; the full suite stays ≤ 3 min" (spec §6 Test isolation). Non-model game duration is "unchanged from auto-play-game §6 (≤ 15 s), also while 5 model sessions are thinking". Without a key, the model strategy is shown as unavailable with its reason, and model Starts are refused (AC-13).
+- **How verify:**
+  - The loopback guard in the shared test support (ADR-0007). CI runs with no key, and one CI step runs the suite with a dummy `MODEL_PROVIDER_KEY` set and expects identical results.
+  - CI duration for `./gradlew build`.
+  - A slice test holding 5 model sessions at their thinking budget (the stub delays every answer) while random/rule-based games complete in ≤ 15 s.
+  - Slice and page tests for the no-key strategies response and the refused model Start (AC-13).
+
+**Supporting scenario (closes spec §8 OQ-1):**
+
+- **R-1. Typical model game duration.** *When* the owner runs model-against-model games with the default language model and a real key. *Then* the median game takes **≤ 45 s** (the spec's default for OQ-1, now adopted), within the ≤ 100 s worst case. *How verify:* manually, in the owner's 10-game run before submission (spec §7), with model-against-model games added to the model-against-random ones the KPI names. Durations are read from each session's start and end times in its details. Not automatable: CI has no key. If the target is missed, the levers are configuration only: the attempt limit (ADR-0003) and the default model (§2).
 
 ## 11. Risks and technical debt
 
