@@ -79,6 +79,7 @@ public final class ModelStrategy implements Strategy {
     } catch (InterruptedException | StrategyFailure e) {
       throw e;
     } catch (RuntimeException e) {
+      requireNotInterrupted(); // at shutdown a rejected call is the interrupt, not a fault
       log.error("The model strategy failed: {}", e.getClass().getName());
       throw new StrategyFailure(ErrorReason.strategyFailed());
     }

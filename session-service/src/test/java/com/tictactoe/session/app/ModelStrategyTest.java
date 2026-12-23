@@ -240,6 +240,38 @@ class ModelStrategyTest {
   }
 
   @Test
+  void anInterruptWinsOverACallTheShutDownHelperExecutorRejects() {
+    java.util.concurrent.Executor shutDown =
+        call -> {
+          Thread.currentThread().interrupt(); // the shutdown interrupt lands after the check
+          throw new java.util.concurrent.RejectedExecutionException("executor shut down");
+        };
+    try {
+      assertThatThrownBy(() ->
+              strategy(clock, shutDown, Duration.ofSeconds(10), Duration.ofSeconds(5))
+                  .choose(CENTRE_TAKEN, Player.O))
+          .isInstanceOf(InterruptedException.class);
+    } finally {
+      Thread.interrupted();
+    }
+  }
+
+  @Test
+  void aRejectedCallWithNoInterruptIsAModelStrategyFailure() {
+    java.util.concurrent.Executor rejecting =
+        call -> {
+          throw new java.util.concurrent.RejectedExecutionException("executor full");
+        };
+
+    assertThatThrownBy(() ->
+            strategy(clock, rejecting, Duration.ofSeconds(10), Duration.ofSeconds(5))
+                .choose(CENTRE_TAKEN, Player.O))
+        .isInstanceOfSatisfying(
+            StrategyFailure.class,
+            f -> assertThat(f.reason()).isEqualTo(ErrorReason.strategyFailed()));
+  }
+
+  @Test
   void anInterruptAtTheEndOfTheBudgetStillWinsOverTheFallback() {
     fake.answers("nope").answers("nope").answers("nope");
     Thread.currentThread().interrupt();
