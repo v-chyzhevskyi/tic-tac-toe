@@ -13,11 +13,11 @@ feature_size: "M"
 
 ## 1. Context
 
-The shipped auto-play game lets a **demo viewer** pick a **strategy** for each **automated player** (random or rule-based) and watch the two play a game to its end. The owner wants two more pairings: a **language model** against another language model, and the random strategy against a language model. Before each move of such a player, its language model is asked which cell to take. The audience is still the **hiring reviewer**, and the point is not "AI plays tic-tac-toe". The point is that the strategy port really extends, and that a slow, paid, unreliable and sometimes wrong outside dependency is contained in plain sight. A language model answers in seconds, not milliseconds. It can name an occupied cell, answer with free text or not answer at all. It needs a key that the reviewer may not have, and every call costs money.
+The shipped auto-play game lets a **demo viewer** pick a **strategy** for each **automated player** (random or rule-based) and watch the two play a game to its end. The owner wants two more pairings: a **language model** against another language model, and the random strategy against a language model. Strategies are still chosen for each player independently, so any pairing with a model player is allowed, rule-based against model included. These two are the pairings the demo is built around, not the only ones permitted. Before each move of such a player, its language model is asked which cell to take. The audience is still the **hiring reviewer**, and the point is not "AI plays tic-tac-toe". The point is that the strategy port really extends, and that a slow, paid, unreliable and sometimes wrong outside dependency is contained in plain sight. A language model answers in seconds, not milliseconds. It can name an occupied cell, answer with free text or not answer at all. It needs a key that the reviewer may not have, and every call costs money.
 
 The trigger is the auto-play game having shipped. The pluggable strategy now exists, and this is the moment to show it carrying a real, unreliable implementation before submission. The submission deadline is still unknown (auto-play-game §8).
 
-The committed approach is a **disclosed, bounded model strategy**. "Model" becomes a third strategy, chosen per player. A player using it also gets a language model from a short list that the **operator** offers, with one default. Each move has one **thinking budget**: a few attempts and a fixed time. Within it, an unusable answer is asked again, with the reason it was unusable. When the budget runs out, the strategy makes its own **fallback move**, a random empty cell, before the engine is asked. Every confirmed move records its **move origin** (the strategy itself, the model's answer or a fallback move, with attempts and thinking time), and the page shows it live and after a reload. A temporary failure of the **model provider** uses up the thinking budget and ends in a fallback move. A permanent one (the key is refused, the credit is exhausted, the model is not available to this key) ends the session as errored and names the reason. Without a key the model strategy is unavailable, and everything else works as before. The engine stays the only authority: a model's cell is a proposed move until the engine confirms it.
+The committed approach is a **disclosed, bounded model strategy**. "Model" becomes a third strategy, chosen per player. A player using it also gets a language model from a short list that the **operator** offers, with one default. Each move has one **thinking budget**: a few attempts and a fixed time. Within it, an unusable answer is asked again, with the reason it was unusable. When the budget runs out, the strategy makes its own **fallback move**, a random empty cell, before the engine is asked. Every confirmed move records its **move origin** (the strategy itself, the model's answer or a fallback move, with attempts and thinking time), and the page shows it live and after a reload. A temporary failure of the **model provider** uses one attempt of the thinking budget, like an unusable answer, and a fallback move follows only once the budget runs out. A permanent one (the key is refused, the credit is exhausted, the model is not available to this key) ends the session as errored and names the reason. Without a key the model strategy is unavailable, and everything else works as before. The engine stays the only authority: a model's cell is a proposed move until the engine confirms it.
 
 Traceability:
 - **Competitive pass (2026-12-23):** an open-source model chess arena already re-asks with the error and falls back to a marked random move, and model arenas and benchmarks forfeit instead, because they measure the model. None of the five products checked combines one total per-move budget, a split between temporary and permanent provider failures, and an origin on every move. The closest one counts provider errors as ordinary bad answers, so a refused key would quietly turn its game into random against random. This spec closes that gap (AC-09, AC-10).
@@ -30,7 +30,7 @@ Traceability:
   - the move origin lost on reload: AC-12;
   - tests quietly using the operator's real key: AC-18, §6;
   - shutdown producing a fallback move: §6.
-- **Model provider documentation (2026-12-23):** temporary and permanent failures are told apart by the provider's response class, not its message text. A structured answer can be requested from some models, but not all, so the session still checks every answer itself.
+- **Model provider documentation (2026-12-23):** temporary and permanent failures are told apart by the provider's response class, meaning the response status together with the structured error type or code the provider documents, and never by its free-text message. A status alone is not enough, because a rate limit and exhausted credit can share one. A structured answer can be requested from some models, but not all, so the session still checks every answer itself.
 - **Decision override:** auto-play-game's guarantee 3 now reads "the engine is never bypassed, and the session never makes up a move after the engine fails or refuses; a fallback move is the model strategy's own disclosed choice, made before the engine is asked". The same narrowing applies to the lines that repeat it: auto-play-game §2 Goal 3 ("never hidden behind … a substituted move"), US-04, AC-07 ("no move is made up on a player's behalf") and its traceability line rejecting the arena that "substitutes a move for a timed-out bot". Rationale: the model strategy is defined as "ask the language model, else pick a random empty cell". The engine rules on its move exactly as on any other strategy's, and the page never shows a fallback move as the model's choice. Every other auto-play-game AC holds as written, including all of its rules for the session's handling of engine failures.
 - **Decision override:** auto-play-game §1 guarantee 1 ("reaches its result within seconds"), AC-01 ("the first confirmed move appears within 2 seconds") and AC-05 ("within 15 seconds of pressing Start") apply only to sessions with no model player. For a session with a model player, §6 of this spec applies instead: the thinking budget, the worst-case game duration, and a "thinking" indicator within 500 ms. Rationale: a language model answers in seconds per move, and the requirement that a slow model never looks like a stuck board is met by the visible thinking indicator and the move origin, not by a duration target the provider cannot meet.
 
@@ -78,7 +78,7 @@ Traceability:
 ### US-05: Run without a key
 
 **As a** hiring reviewer
-**I want** the system to start and play every non-model pairing exactly as before when no model provider key is set, with the model strategy visibly unavailable and the reason shown
+**I want** the system to start and play every non-model pairing exactly as before (their moves now also record the origin "strategy", AC-04) when no model provider key is set, with the model strategy visibly unavailable and the reason shown
 **So that** I can judge the submission without signing up for a paid service
 
 ### US-06: Keep spend bounded
@@ -129,13 +129,13 @@ Traceability:
 
 **Given** a model provider key is set
 **When** a session is requested with the model strategy and a language model that is not in the offered list, or with the model strategy and no language model at all
-**Then** no session is created, and anyone requesting it is told which language models are offered (a missing choice is not silently replaced by the default, except on the page, where the default is pre-selected)
+**Then** no session is created, and anyone requesting it is told which language models are offered (a missing choice is not silently replaced by the default, except on the page, where the default is pre-selected). Likewise, a request that names a language model for a player whose strategy is not the model strategy creates no session, and the requester is told that a language model can be chosen only with the model strategy
 
 ### AC-04 (US-02) — happy path: move origin
 
-**Given** a demo viewer is following a session with at least one model player
+**Given** a demo viewer is following any session, with or without a model player
 **When** each move is confirmed
-**Then** the move log shows, next to the move number, player and cell, its move origin: "strategy" for random and rule-based moves; "model" for a cell the language model chose, with the attempts (1–3 by default) and the thinking time; or "fallback" for a fallback move, with the attempts used, the thinking time and a plain reason (no usable answer, no answer in time, or the model provider was temporarily unavailable)
+**Then** the move log shows, next to the move number, player and cell, its move origin: "strategy" for random and rule-based moves; "model" for a cell the language model chose, with the attempts (1–3 by default) and the thinking time; or "fallback" for a fallback move, with the attempts used, the thinking time and one plain reason (no usable answer, no answer in time, or the model provider was temporarily unavailable). When attempts failed for different causes, the reason is the cause that ended the budget: "no answer in time" if the time ran out while an answer was still awaited, otherwise the cause of the last failed attempt
 
 ### AC-05 (US-03) — error: an unusable answer is asked again
 
@@ -147,7 +147,7 @@ Traceability:
 
 **Given** a language model answers with text that mentions more than one cell, or names a cell in a form other than the one it was asked to use
 **When** the model strategy reads the answer
-**Then** the answer is unusable (AC-05). The strategy never picks a cell out of free text by guessing, so a move with origin "model" is always exactly the cell the model named
+**Then** the answer is unusable (AC-05). The strategy never picks a cell out of free text by guessing, so a move with origin "model" is always exactly the cell the model named. The only tidying before the check is removing leading and trailing whitespace and line breaks; any other extra character (a full stop, a word) makes the answer unusable
 
 ### AC-07 (US-03) — domain invariant: the thinking budget
 
@@ -159,7 +159,7 @@ Traceability:
 
 **Given** the model provider is temporarily unavailable (it does not answer in time, is overloaded, rate-limits the request, or fails internally)
 **When** a model player's move is asked
-**Then** the failure uses up the move's thinking budget like an unusable answer (AC-05, AC-07), the game continues, and if the provider recovers within the budget the move is the model's, with no error shown
+**Then** each such failure uses one attempt of the move's thinking budget, like an unusable answer (AC-05, AC-07), and the next attempt is asked at once, without waiting for any retry hint from the provider. The game continues, and if the provider recovers within the budget the move is the model's, with no error shown
 
 ### AC-09 (US-04) — error: a permanent provider refusal
 
@@ -173,6 +173,12 @@ Traceability:
 **When** the demo viewer sees the reason live or after a reload, or a hiring reviewer reads the session's details
 **Then** the reason names the model provider and never the engine. An engine failure in the same session is still reported as an engine failure (auto-play-game AC-07, AC-07b, AC-09), and an unexpected fault in the model strategy is reported as a model-strategy fault, not as "the game engine is unavailable"
 
+### AC-10b (US-04) — error: any other provider failure or a model-strategy fault
+
+**Given** a session with a model player is running
+**When** the model provider fails in a way that is neither a listed temporary failure (AC-08) nor one of the three permanent refusals (AC-09), for example a request it rejects as malformed, an unknown response class or a response it cannot have meant, or the model strategy itself fails unexpectedly
+**Then** no fallback move is made. The session ends as errored at once, the board stays at the last confirmed move, and the demo viewer is told live, in the system's own words, that the model provider failed unexpectedly or that the model strategy failed. An answer the provider delivers normally but that names no cell (including a refusal to play) is not such a failure: it is an unusable answer (AC-05)
+
 ### AC-11 (US-08) — cross-context: the engine rules on model moves
 
 **Given** a model player's move (with origin "model" or "fallback") is sent to the engine
@@ -181,7 +187,7 @@ Traceability:
 
 ### AC-12 (US-02) — cross-context: the move origin survives a reload
 
-**Given** a session with a model player has confirmed moves 1 to N
+**Given** a session, with or without a model player, has confirmed moves 1 to N
 **When** a demo viewer reloads the page or opens the session's link in another tab, or a hiring reviewer asks for the session's details
 **Then** every confirmed move shows the same move origin, attempts and thinking time as were shown live, with no move missing its origin. A move whose confirmation was retried after a timeout shows its origin once
 
@@ -193,7 +199,7 @@ Traceability:
 
 ### AC-14 (US-06) — domain invariant: model-session limit
 
-**Given** the number of sessions with at least one model player that are created or running has reached the model-session limit (5)
+**Given** the number of sessions with at least one model player that are created or running has reached the model-session limit (5 by default; the operator may lower it to 1–4 but never raise it)
 **When** a demo viewer presses Start with a model player
 **Then** no session is created, and the demo viewer is told that too many games with a language model are running and to try again shortly. A Start without a model player is not affected by this limit (only by the running-session limit, auto-play-game AC-03)
 
@@ -213,7 +219,7 @@ Traceability:
 
 **Given** a session with a model player at the default pace
 **When** a model player's move takes thinking time
-**Then** the pause before the next move is the pace minus the time already spent on this move, never less than zero. A model move is never followed by a full extra pace, and moves of the random and rule-based strategies keep the pace as before
+**Then** the model player's language model is asked right after the previous move is confirmed (or right after the game starts, for the first move), and the "thinking" indicator shows from that moment. Once that move is chosen, the pause before it is sent to the engine is the pace minus the thinking time already spent on it, never less than zero. A model move is never followed by a full extra pace, and moves of the random and rule-based strategies keep the pace as before
 
 ### AC-18 (US-09) — happy path: the tests never call the provider
 
@@ -231,16 +237,16 @@ Traceability:
 
 | Aspect | Target | Measurement |
 |---|---|---|
-| Thinking budget per model move | ≤ 3 attempts and ≤ 10 s from the moment the move is asked until a usable answer or a fallback move, including an answer still in flight. The operator may lower both (1–3 attempts, 1–10 s, defaults 3 and 10 s) but never raise them; a value outside these bounds is refused at start-up, so the caps below always hold | slice tests against a stubbed provider with a controlled clock (no real waiting) |
+| Thinking budget per model move | ≤ 3 attempts and ≤ 10 s from the moment the move is asked (right after the previous confirmed move, or after the game starts for move 1, AC-17) until a usable answer or a fallback move, including an answer still in flight. A temporary provider failure uses one attempt (AC-08); whether each attempt also has its own time limit is open (§8). The operator may lower both (1–3 attempts, 1–10 s, defaults 3 and 10 s) but never raise them; a value outside these bounds is refused at start-up, so the caps below always hold | slice tests against a stubbed provider with a controlled clock (no real waiting) |
 | Game duration with a model player, healthy engine | ≤ 100 s worst case (9 moves × 10 s thinking budget + pace and engine time); typical target TBD (§8) | system or slice test with a stubbed provider at the worst-case delay, controlled clock |
 | Game duration, non-model sessions | unchanged from auto-play-game §6 (≤ 15 s), also while 5 model sessions are thinking | slice test: random/rule-based games timed while model sessions are held at their thinking budget |
 | Start responsiveness p95, any pairing | ≤ 300 ms (no provider call before the session is created) | timing assertion in the session-service slice test |
 | First sign of life | the page shows "thinking" for a model player within 500 ms of Start, or of the previous confirmed move | page component test against a scripted server |
-| Model-session limit | ≤ 5 sessions with a model player created or running at once (configurable), within the running-session limit of 100 | slice test: the 6th Start with a model player is refused |
+| Model-session limit | ≤ 5 sessions with a model player created or running at once. The operator may lower it (1–5, default 5) but never raise it; a value outside these bounds is refused at start-up, so the §6.1 spend cap always holds. It sits within the running-session limit of 100 | slice test: the 6th Start with a model player is refused |
 | Calls per game | ≤ 27 provider calls per game (9 moves × 3 attempts), never more | slice test counting stubbed provider calls in a worst-case game |
-| Failure classification | 100% of the provider's temporary failure classes lead to a retry or a fallback move, and 100% of its permanent ones to errored, as listed in design | slice tests, one per failure class |
-| Key confidentiality | 0 occurrences of the key, whole or in part, in logs, events, session details or the page | test runs a full model game with a sentinel key and searches every captured output for it |
-| Shutdown | a model wait interrupted by shutdown never produces a fallback move or an engine call; the service stops ≤ 2 s after the shutdown signal, even while a model player is thinking | slice test interrupting a session mid-thinking |
+| Failure classification | 100% of the provider's temporary failure classes lead to a retry or a fallback move, 100% of its permanent ones to errored, and every other provider failure to errored as well (AC-10b), as listed in design | slice tests, one per failure class |
+| Key confidentiality | 0 occurrences of the key, whole or in part, in logs, events, session details or the page; "in part" means any 4 or more consecutive characters of the key | test runs a full model game with a generated sentinel key whose characters cannot collide with normal output (UUIDs, log text), and searches every captured output for any 4-character run of it |
+| Shutdown | a model wait interrupted by shutdown never produces a fallback move or an engine call; otherwise the session ends exactly as any other session does at shutdown (auto-play-game), with no new rule; the service stops ≤ 2 s after the shutdown signal, even while a model player is thinking | slice test interrupting a session mid-thinking |
 | Test isolation | 0 calls to the real provider from the test suite, regardless of the environment; the full suite stays ≤ 3 min | test harness blocks the real provider address; CI duration |
 
 ## 6.1 Security / privacy
@@ -259,7 +265,7 @@ Traceability:
 ## 7. Metrics / KPIs
 
 - **Model-move share on the default model** — baseline: n/a (new). Target: in 10 owner-run model-against-random games with the default language model, ≥ 80% of the model player's moves have origin "model" (≤ 20% "fallback"), before submission.
-- **Failure-scenario coverage** — baseline: 0%. Target: 100% of the error, invariant, authorization and cross-context ACs of this spec (AC-03, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16, 17) have an automated test, before submission.
+- **Failure-scenario coverage** — baseline: 0%. Target: 100% of the error, invariant, authorization and cross-context ACs of this spec (AC-03, 05, 06, 07, 08, 09, 10, 10b, 11, 12, 13, 14, 15, 16, 17) have an automated test, before submission.
 - **Key-leak checks** — baseline: none. Target: the sentinel-key search (§6 Key confidentiality) passes on every CI run, before submission.
 - **No-key experience** — baseline: n/a. Target: one person other than the author, with no key, starts the system from the README and plays a non-model game in ≤ 10 min, and correctly explains from the page why the model strategy is unavailable, before submission.
 
@@ -268,3 +274,4 @@ Traceability:
 - [ ] What typical game duration should a model-against-model game aim for, given the provider publishes no latency figures? Default now: median ≤ 45 s, measured in the owner's 10-game run (§7). — owner: candidate (take-home author), due: before `sdd:design`
 - [ ] Which language models make up the offered list, and which is the default? Default now: 2–3 small, cheap models that support structured answers, with the cheapest as the default. — owner: candidate (take-home author), due: before `sdd:design`
 - [ ] What does the session do if the operator's configuration is inconsistent at start-up (a key with an empty model list, or a default that is not in the list)? Default now: refuse to start, with a plain configuration error. — owner: candidate (take-home author), due: before `sdd:design`
+- [ ] Does each attempt within the thinking budget get its own time limit, so that one slow call cannot use all three attempts' time? Default now: no separate limit, so an attempt may use the whole remaining budget. Pick it against the chosen models' real latency. — owner: candidate (take-home author), due: before `sdd:design`
