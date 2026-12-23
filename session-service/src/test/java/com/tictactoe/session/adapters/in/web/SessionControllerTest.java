@@ -16,14 +16,17 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -69,6 +72,44 @@ class SessionControllerTest {
     assertThat(response.statusCode()).isEqualTo(200);
     assertThat(json.readTree(response.body()).get("strategies").toString())
         .isEqualTo("[\"random\",\"rule-based\"]");
+  }
+
+  @Test
+  void withoutAKeyTheModelStrategyIsUnavailableWithItsReason() throws Exception {
+    HttpResponse<String> response = get("/api/v1/strategies");
+
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(json.readTree(response.body()))
+        .isEqualTo(
+            json.readTree(
+                """
+                {"strategies":["random","rule-based"],
+                 "modelStrategy":{"id":"model","available":false,
+                  "unavailableReason":"No model provider key is configured.",
+                  "languageModels":null,"defaultLanguageModel":null}}
+                """));
+  }
+
+  @Test
+  void withoutAKeyAModelPlayerIs422ModelUnavailableBeforeAnyOtherCheck() throws Exception {
+    for (String body :
+        List.of(
+            "{\"strategyX\":\"model\",\"strategyO\":\"random\"}",
+            "{\"strategyX\":\"random\",\"strategyO\":\"model\",\"languageModelO\":\"x/y\"}",
+            "{\"strategyX\":\"minimax\",\"strategyO\":\"model\"}")) {
+      HttpResponse<String> response = post("/api/v1/sessions", body);
+
+      assertThat(json.readTree(response.body()))
+          .isEqualTo(
+              json.readTree(
+                  """
+                  {"type":"urn:tictactoe:problem:model-unavailable",
+                   "title":"Model strategy unavailable","status":422,
+                   "detail":"No model provider key is configured.",
+                   "code":"session.model_unavailable"}
+                  """));
+      assertProblem(response, 422, "model-unavailable", "session.model_unavailable");
+    }
   }
 
   @Test
@@ -163,6 +204,8 @@ class SessionControllerTest {
         "{\"strategyX\":\"random\"}",
         "{\"strategyO\":\"random\"}",
         "{\"strategyX\":\"random\",\"strategyO\":\"random\",\"extra\":1}",
+        "{\"strategyX\":\"model\",\"strategyO\":\"random\",\"apiKey\":\"sk-123\"}",
+        "{\"strategyX\":\"random\",\"strategyO\":\"random\",\"languageModelX\":7}",
         "not json",
         ""
       })
@@ -215,6 +258,110 @@ class SessionControllerTest {
     assertProblem(response, 422, "session-limit-reached", "session.limit_reached");
     assertThat(json.readTree(response.body()).get("detail").asString())
         .isEqualTo("Too many games are running. Try again shortly.");
+  }
+
+  @Nested
+  @Import(KeyedCatalogConfig.class)
+  @TestPropertySource(properties = "model.session-limit=1")
+  @DirtiesContext
+  class WithAKey {
+
+    @Test
+    void theModelStrategyAndItsLanguageModelsAreOffered() throws Exception {
+      HttpResponse<String> response = get("/api/v1/strategies");
+
+      assertThat(json.readTree(response.body()))
+          .isEqualTo(
+              json.readTree(
+                  """
+                  {"strategies":["random","rule-based","model"],
+                   "modelStrategy":{"id":"model","available":true,"unavailableReason":null,
+                    "languageModels":["test/model-a","test/model-b"],
+                    "defaultLanguageModel":"test/model-a"}}
+                  """));
+    }
+
+    @Test
+    void anUnknownStrategyListsTheModelStrategyToo() throws Exception {
+      HttpResponse<String> response = create("minimax", "random");
+
+      assertProblem(response, 422, "unknown-strategy", "session.unknown_strategy");
+      assertThat(json.readTree(response.body()).get("availableStrategies").toString())
+          .isEqualTo("[\"random\",\"rule-based\",\"model\"]");
+    }
+
+    @Test
+    void aMissingEmptyOrUnofferedLanguageModelIs422NotOffered() throws Exception {
+      for (String body :
+          List.of(
+              "{\"strategyX\":\"model\",\"strategyO\":\"random\"}",
+              "{\"strategyX\":\"model\",\"strategyO\":\"random\",\"languageModelX\":\"\"}",
+              "{\"strategyX\":\"random\",\"strategyO\":\"model\",\"languageModelO\":\"test/model-z\"}")) {
+        HttpResponse<String> response = post("/api/v1/sessions", body);
+
+        assertThat(json.readTree(response.body()))
+            .isEqualTo(
+                json.readTree(
+                    """
+                    {"type":"urn:tictactoe:problem:language-model-not-offered",
+                     "title":"Language model not offered","status":422,
+                     "detail":"Choose an offered language model for each model player. Offered: test/model-a, test/model-b.",
+                     "code":"session.language_model_not_offered",
+                     "availableLanguageModels":["test/model-a","test/model-b"]}
+                    """));
+        assertProblem(
+            response, 422, "language-model-not-offered", "session.language_model_not_offered");
+      }
+    }
+
+    @Test
+    void aLanguageModelForANonModelPlayerIs422NotAllowed() throws Exception {
+      HttpResponse<String> response =
+          post(
+              "/api/v1/sessions",
+              "{\"strategyX\":\"random\",\"strategyO\":\"random\",\"languageModelX\":\"test/model-a\"}");
+
+      assertThat(json.readTree(response.body()))
+          .isEqualTo(
+              json.readTree(
+                  """
+                  {"type":"urn:tictactoe:problem:language-model-not-allowed",
+                   "title":"Language model not allowed","status":422,
+                   "detail":"A language model can be chosen only with the model strategy.",
+                   "code":"session.language_model_not_allowed"}
+                  """));
+    }
+
+    @Test
+    void aModelPlayerIsCreatedWithItsLanguageModelThenTheModelLimitRefusesTheNext()
+        throws Exception {
+      HttpResponse<String> created =
+          post(
+              "/api/v1/sessions",
+              "{\"strategyX\":\"model\",\"languageModelX\":\"test/model-b\",\"strategyO\":\"random\"}");
+      assertThat(created.statusCode()).isEqualTo(201);
+      JsonNode session = json.readTree(created.body());
+      assertThat(session.get("strategyX").asString()).isEqualTo("model");
+      assertThat(session.get("languageModelX").asString()).isEqualTo("test/model-b");
+      assertThat(session.get("languageModelO").isNull()).isTrue();
+
+      HttpResponse<String> refused =
+          post(
+              "/api/v1/sessions",
+              "{\"strategyX\":\"random\",\"strategyO\":\"model\",\"languageModelO\":\"test/model-a\"}");
+      assertThat(json.readTree(refused.body()))
+          .isEqualTo(
+              json.readTree(
+                  """
+                  {"type":"urn:tictactoe:problem:model-session-limit-reached",
+                   "title":"Too many games with a language model","status":422,
+                   "detail":"Too many games with a language model are running. Try again shortly.",
+                   "code":"session.model_limit_reached"}
+                  """));
+      assertProblem(refused, 422, "model-session-limit-reached", "session.model_limit_reached");
+
+      assertThat(create("random", "rule-based").statusCode()).isEqualTo(201);
+    }
   }
 
   private void assertProblem(HttpResponse<String> response, int status, String type, String code)
