@@ -19,6 +19,12 @@ jobs:
       - run: ./gradlew :session-service:installPlaywrightBrowsers
       # Compile + spotlessCheck + unit, service-slice, page and system tests.
       - run: ./gradlew build
+      # The same tests again with a key in the environment: no test may read it or reach the
+      # real model provider, so the results must be identical (ADR-0007, AC-18). The value is a
+      # dummy; CI never holds a real key.
+      - run: ./gradlew test --rerun
+        env:
+          MODEL_PROVIDER_KEY: dummy-not-a-real-key
 
   docker:
     runs-on: ubuntu-latest

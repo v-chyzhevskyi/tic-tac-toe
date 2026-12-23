@@ -10,9 +10,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
-/** One service bootJar running as a child process on a free port. */
+/**
+ * One service bootJar running as a child process on a free port. Test isolation (ADR-0007): the
+ * child never inherits a {@code MODEL_*} variable, resolves names from the test-only hosts file
+ * (the real provider's host is unroutable), and gets no key and a dead loopback provider URL unless
+ * the test passes its own {@code model.*} arguments.
+ */
 final class ServiceProcess implements AutoCloseable {
 
   private static final HttpClient HTTP =
@@ -30,7 +38,18 @@ final class ServiceProcess implements AutoCloseable {
     this.log = log;
   }
 
+  /** Isolation defaults, each replaced by a test argument with the same name. */
+  private static final Map<String, String> ISOLATION =
+      Map.of("model.api-key", "", "model.base-url", "http://127.0.0.1:9");
+
   static ServiceProcess start(String name, String jarProperty, Map<String, String> env)
+      throws IOException {
+    return start(name, jarProperty, env, Map.of());
+  }
+
+  /** As {@link #start(String, String, Map)}, with {@code --name=value} application arguments. */
+  static ServiceProcess start(
+      String name, String jarProperty, Map<String, String> env, Map<String, String> args)
       throws IOException {
     String jar = System.getProperty(jarProperty);
     if (jar == null) {
@@ -39,10 +58,18 @@ final class ServiceProcess implements AutoCloseable {
     int port = freePort();
     Path log = Files.createTempFile(name + "-", ".log");
     String java = ProcessHandle.current().info().command().orElse("java");
+    List<String> command = new ArrayList<>(List.of(java));
+    String hostsFile = System.getProperty("jdk.net.hosts.file");
+    if (hostsFile != null) {
+      command.add("-Djdk.net.hosts.file=" + hostsFile);
+    }
+    command.addAll(List.of("-jar", jar));
+    Map<String, String> applicationArgs = new TreeMap<>(ISOLATION);
+    applicationArgs.putAll(args);
+    applicationArgs.forEach((key, value) -> command.add("--" + key + "=" + value));
     ProcessBuilder builder =
-        new ProcessBuilder(java, "-jar", jar)
-            .redirectErrorStream(true)
-            .redirectOutput(log.toFile());
+        new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile());
+    builder.environment().keySet().removeIf(key -> key.startsWith("MODEL_"));
     builder.environment().put("PORT", Integer.toString(port));
     builder.environment().putAll(env);
     return new ServiceProcess(name, port, builder.start(), log);

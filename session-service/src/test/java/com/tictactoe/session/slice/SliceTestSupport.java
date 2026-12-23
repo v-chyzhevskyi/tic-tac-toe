@@ -2,11 +2,14 @@ package com.tictactoe.session.slice;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.any;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.client.WireMock;
+import com.tictactoe.session.SentinelKey;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -18,6 +21,7 @@ import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntPredicate;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,35 +32,78 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Session slice fixture: the real session service (EngineClient, RetryBudget, SimulationRunner,
- * SSE) against a WireMock engine, at a 0.5 s pace, with an SSE reader.
+ * SSE) against a WireMock engine and a loopback stub provider, at a 0.5 s pace (a slice that never
+ * depends on the pace, and whose engine never fails, imports {@link NoPaceConfig} instead), with an
+ * SSE reader. Every context gets the model settings explicitly (ADR-0007): a generated sentinel key
+ * and the stub's loopback URL, so a key in the environment never changes a result. A no-key test
+ * overrides {@code model.api-key} with an empty value in its own {@code @DynamicPropertySource}.
  */
 abstract class SliceTestSupport {
 
   static final StubEngine STUB = new StubEngine();
   static final WireMockServer ENGINE = new WireMockServer(options().dynamicPort().extensions(STUB));
 
+  static final SentinelKey KEY = SentinelKey.generate();
+  static final StubProvider PROVIDER_STUB = new StubProvider();
+  // Delayed answers are served asynchronously, so answers held for seconds (and calls the session
+  // already cut) never exhaust the stub's threads for the next test.
+  static final WireMockServer PROVIDER =
+      new WireMockServer(
+          options()
+              .dynamicPort()
+              .containerThreads(64)
+              .asynchronousResponseEnabled(true)
+              .asynchronousResponseThreads(32)
+              .extensions(PROVIDER_STUB));
+
   static {
     ENGINE.start();
     ENGINE.stubFor(
         any(urlPathMatching("/api/v1/games.*"))
             .willReturn(aResponse().withTransformers(StubEngine.NAME)));
+    PROVIDER.start();
+    PROVIDER.stubFor(
+        WireMock.post(urlPathEqualTo(StubProvider.PATH))
+            .willReturn(aResponse().withTransformers(StubProvider.NAME)));
   }
 
   @DynamicPropertySource
   static void engineUrl(DynamicPropertyRegistry registry) {
     registry.add("engine.base-url", ENGINE::baseUrl);
     registry.add("simulation.pace", () -> "500ms");
+    registry.add("model.base-url", PROVIDER::baseUrl);
+    registry.add("model.api-key", KEY::value);
+    registry.add("model.offered[0]", () -> "test/model-a");
+    registry.add("model.offered[1]", () -> "test/model-b");
+    registry.add("model.default", () -> "test/model-a");
+    // Short budgets keep model games quick; both are at their lower bounds' neighbourhood.
+    registry.add("model.thinking-time", () -> "2s");
+    registry.add("model.attempt-limit", () -> "1s");
   }
 
   @Value("${local.server.port}")
   int port;
 
-  final HttpClient http = HttpClient.newHttpClient();
+  /**
+   * Plain HTTP/1.1, as the service's own clients use (no h2c upgrade attempt on every new
+   * connection), with a connect timeout. {@link #get} and {@link #post} also bound each exchange,
+   * so a request the server never answers fails the test instead of hanging the build.
+   */
+  final HttpClient http =
+      HttpClient.newBuilder()
+          .version(HttpClient.Version.HTTP_1_1)
+          .connectTimeout(Duration.ofSeconds(5))
+          .build();
+
+  /** The most one plain request may take; generous, since a request takes milliseconds. */
+  static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
+
   final JsonMapper json = JsonMapper.builder().build();
 
   @BeforeEach
-  void resetEngine() {
+  void resetStubs() {
     STUB.reset();
+    PROVIDER_STUB.reset();
   }
 
   /** One received SSE event. */
@@ -84,6 +131,33 @@ abstract class SliceTestSupport {
     return collect(id, queue, within);
   }
 
+  /** Like {@link #play}, for a create body with language models. */
+  Followed playWith(String body, Duration within) throws Exception {
+    String id = createWith(body);
+    BlockingQueue<Event> queue = open(id);
+    assertThat(post("/api/v1/sessions/" + id + "/start", null).statusCode()).isEqualTo(202);
+    return collect(id, queue, within);
+  }
+
+  String createWith(String body) throws Exception {
+    HttpResponse<String> created = post("/api/v1/sessions", body);
+    assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+    return json.readTree(created.body()).get("id").asString();
+  }
+
+  /** X asks test/model-a; O plays random. */
+  static final String MODEL_VS_RANDOM =
+      "{\"strategyX\":\"model\",\"languageModelX\":\"test/model-a\",\"strategyO\":\"random\"}";
+
+  /** X asks test/model-a, O asks test/model-b. */
+  static final String MODEL_VS_MODEL =
+      "{\"strategyX\":\"model\",\"languageModelX\":\"test/model-a\","
+          + "\"strategyO\":\"model\",\"languageModelO\":\"test/model-b\"}";
+
+  static List<Event> moves(Followed followed) {
+    return followed.events().stream().filter(e -> e.name().equals("move")).toList();
+  }
+
   String create(String x, String o) throws Exception {
     HttpResponse<String> created =
         post("/api/v1/sessions", "{\"strategyX\":\"%s\",\"strategyO\":\"%s\"}".formatted(x, o));
@@ -92,10 +166,18 @@ abstract class SliceTestSupport {
   }
 
   BlockingQueue<Event> open(String sessionId) throws Exception {
-    HttpRequest request =
+    return open(sessionId, null);
+  }
+
+  /** Opens the stream as a reconnecting browser does, after {@code lastEventId} (or from 0). */
+  BlockingQueue<Event> open(String sessionId, String lastEventId) throws Exception {
+    HttpRequest.Builder builder =
         HttpRequest.newBuilder(uri("/api/v1/sessions/" + sessionId + "/events"))
-            .header("Accept", "text/event-stream")
-            .build();
+            .header("Accept", "text/event-stream");
+    if (lastEventId != null) {
+      builder.header("Last-Event-ID", lastEventId);
+    }
+    HttpRequest request = builder.build();
     HttpResponse<Stream<String>> response = http.send(request, HttpResponse.BodyHandlers.ofLines());
     assertThat(response.statusCode()).isEqualTo(200);
     BlockingQueue<Event> queue = new LinkedBlockingQueue<>();
@@ -158,13 +240,46 @@ abstract class SliceTestSupport {
     }
   }
 
+  /** The origin of a move chosen by a random or rule-based strategy, on the wire. */
+  static final String STRATEGY_ORIGIN =
+      "{\"kind\":\"STRATEGY\",\"attempts\":null,\"thinkingTimeMs\":null,\"fallbackReason\":null}";
+
+  /**
+   * Every move whose seq matches {@code bySeq}, streamed and in the details, carries origin
+   * STRATEGY; at least one move matched.
+   */
+  void assertStrategyOrigins(Followed followed, IntPredicate bySeq) throws Exception {
+    JsonNode expected = json.readTree(STRATEGY_ORIGIN);
+    List<JsonNode> streamed =
+        moves(followed).stream()
+            .map(Event::data)
+            .filter(m -> bySeq.test(m.get("seq").asInt()))
+            .toList();
+    List<JsonNode> recorded = new ArrayList<>();
+    details(followed.sessionId())
+        .get("moves")
+        .forEach(m -> {
+          if (bySeq.test(m.get("seq").asInt())) {
+            recorded.add(m);
+          }
+        });
+    assertThat(streamed).isNotEmpty().hasSameSizeAs(recorded);
+    assertThat(streamed)
+        .allSatisfy(
+            m -> assertThat(m.get("origin")).as("seq %s", m.get("seq")).isEqualTo(expected));
+    assertThat(recorded)
+        .allSatisfy(
+            m -> assertThat(m.get("origin")).as("seq %s", m.get("seq")).isEqualTo(expected));
+  }
+
   HttpResponse<String> get(String path) throws Exception {
     return http.send(
-        HttpRequest.newBuilder(uri(path)).build(), HttpResponse.BodyHandlers.ofString());
+        HttpRequest.newBuilder(uri(path)).timeout(REQUEST_TIMEOUT).build(),
+        HttpResponse.BodyHandlers.ofString());
   }
 
   HttpResponse<String> post(String path, String body) throws Exception {
-    HttpRequest.Builder request = HttpRequest.newBuilder(uri(path));
+    HttpRequest.Builder request = HttpRequest.newBuilder(uri(path)).timeout(REQUEST_TIMEOUT);
     if (body == null) {
       request.POST(HttpRequest.BodyPublishers.noBody());
     } else {

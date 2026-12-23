@@ -18,6 +18,18 @@ abstract class PageTestBase {
   static final String S2 = "00000000-0000-4000-8000-0000000000b2";
   static final String CATALOG = "{\"strategies\":[\"random\",\"rule-based\"]}";
 
+  /** A key is configured; the default is the second entry, to prove it is not just "first". */
+  static final String CATALOG_WITH_KEY =
+      "{\"strategies\":[\"random\",\"rule-based\",\"model\"],\"modelStrategy\":{\"id\":\"model\","
+          + "\"available\":true,\"unavailableReason\":null,"
+          + "\"languageModels\":[\"test/model-a\",\"test/model-b\"],"
+          + "\"defaultLanguageModel\":\"test/model-b\"}}";
+
+  static final String CATALOG_NO_KEY =
+      "{\"strategies\":[\"random\",\"rule-based\"],\"modelStrategy\":{\"id\":\"model\","
+          + "\"available\":false,\"unavailableReason\":\"No model provider key is configured.\","
+          + "\"languageModels\":null,\"defaultLanguageModel\":null}}";
+
   static Playwright playwright;
   static Browser browser;
 
@@ -58,6 +70,34 @@ abstract class PageTestBase {
             + "\"EMPTY\",\"EMPTY\",\"EMPTY\"],\"gameStatus\":\"IN_PROGRESS\",\"winner\":null,"
             + "\"winningLine\":null,\"moves\":[],\"error\":null}")
         .formatted(id, state);
+  }
+
+  /** Session details with each player's strategy and language model (null for none). */
+  static String session(String id, String state, String sx, String lmx, String so, String lmo) {
+    return ("{\"id\":\"%s\",\"strategyX\":\"%s\",\"languageModelX\":%s,\"strategyO\":\"%s\","
+            + "\"languageModelO\":%s,\"state\":\"%s\",\"gameId\":null,\"board\":[\"EMPTY\",\"EMPTY\","
+            + "\"EMPTY\",\"EMPTY\",\"EMPTY\",\"EMPTY\",\"EMPTY\",\"EMPTY\",\"EMPTY\"],"
+            + "\"gameStatus\":\"IN_PROGRESS\",\"winner\":null,\"winningLine\":null,\"moves\":[],"
+            + "\"error\":null}")
+        .formatted(id, sx, quoted(lmx), so, quoted(lmo), state);
+  }
+
+  private static String quoted(String value) {
+    return value == null ? "null" : "\"" + value + "\"";
+  }
+
+  static String strategyOrigin() {
+    return "{\"kind\":\"STRATEGY\",\"attempts\":null,\"thinkingTimeMs\":null,\"fallbackReason\":null}";
+  }
+
+  static String model(int attempts, long thinkingTimeMs) {
+    return "{\"kind\":\"MODEL\",\"attempts\":%d,\"thinkingTimeMs\":%d,\"fallbackReason\":null}"
+        .formatted(attempts, thinkingTimeMs);
+  }
+
+  static String fallback(int attempts, long thinkingTimeMs, String reason) {
+    return "{\"kind\":\"FALLBACK\",\"attempts\":%d,\"thinkingTimeMs\":%d,\"fallbackReason\":\"%s\"}"
+        .formatted(attempts, thinkingTimeMs, reason);
   }
 
   static String problem(int status, String code, String detail) {

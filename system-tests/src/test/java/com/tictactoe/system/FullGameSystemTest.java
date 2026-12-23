@@ -155,6 +155,16 @@ class FullGameSystemTest {
         .isLessThanOrEqualTo(LIVE_DELAY_P95.toMillis());
   }
 
+  /** No key reaches the child process: the model strategy is unavailable (AC-13, AC-18). */
+  @Test
+  void withoutAKeyTheModelStrategyIsReportedUnavailable() throws Exception {
+    String strategies = session.get("/api/v1/strategies").body();
+
+    assertThat(strategies).contains("\"strategies\":[\"random\",\"rule-based\"]");
+    assertThat(strategies).contains("\"available\":false");
+    assertThat(strategies).contains("No model provider key is configured.");
+  }
+
   /** Creates a session, follows its stream, starts it, and returns once the stream ends. */
   private static Played play(String x, String o) throws Exception {
     HttpResponse<String> created =

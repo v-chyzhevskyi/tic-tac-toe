@@ -27,8 +27,14 @@ class ExpireSessionsTest {
   private Session create() {
     return repository.create(
         Session.create(
-            UUID.randomUUID(), SessionFixtures.RANDOM, SessionFixtures.RANDOM, clock.instant()),
-        100);
+            UUID.randomUUID(),
+            SessionFixtures.RANDOM,
+            null,
+            SessionFixtures.RANDOM,
+            null,
+            clock.instant()),
+        100,
+        5);
   }
 
   @Test

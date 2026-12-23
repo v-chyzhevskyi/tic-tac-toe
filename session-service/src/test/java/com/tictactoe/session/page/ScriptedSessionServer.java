@@ -25,6 +25,8 @@ import java.util.concurrent.TimeUnit;
 final class ScriptedSessionServer implements AutoCloseable {
 
   static final Path PAGE = Path.of("src/main/resources/static/index.html");
+  static final java.util.regex.Pattern DETAILS =
+      java.util.regex.Pattern.compile("/api/v1/sessions/[^/]+");
 
   record Answer(int status, String contentType, String body, CountDownLatch release) {}
 
@@ -58,6 +60,20 @@ final class ScriptedSessionServer implements AutoCloseable {
           ("id: %d\nevent: move\ndata: {\"seq\":%d,\"player\":\"%s\",\"cell\":{\"row\":%d,\"col\":%d},"
                   + "\"gameStatus\":\"%s\",\"confirmedAt\":\"2026-01-01T00:00:0%dZ\"}")
               .formatted(seq, seq, player, row, col, gameStatus, seq));
+    }
+
+    /** A {@code move} with its origin, e.g. {@link PageTestBase#model(int, long)}. */
+    Stream move(int seq, String player, int row, int col, String gameStatus, String origin) {
+      return send(
+          ("id: %d\nevent: move\ndata: {\"seq\":%d,\"player\":\"%s\",\"cell\":{\"row\":%d,\"col\":%d},"
+                  + "\"gameStatus\":\"%s\",\"confirmedAt\":\"2026-01-01T00:00:0%dZ\",\"origin\":%s}")
+              .formatted(seq, seq, player, row, col, gameStatus, seq, origin));
+    }
+
+    Stream errored(String kind, String message) {
+      return send(
+          "event: errored\ndata: {\"kind\":\"%s\",\"message\":\"%s\",\"rule\":null}"
+              .formatted(kind, message));
     }
 
     /** Ends the response; EventSource then reconnects unless the page closed it. */
@@ -147,6 +163,12 @@ final class ScriptedSessionServer implements AutoCloseable {
         stream(exchange, path, lastEventId);
       } else {
         Answer answer = answers.get(method + " " + path);
+        if (answer == null && method.equals("GET") && DETAILS.matcher(path).matches()) {
+          // A followed session's details, unless a test scripts them: running, no model player.
+          String id = path.substring(path.lastIndexOf('/') + 1);
+          write(exchange, 200, "application/json", PageTestBase.session(id, "RUNNING"));
+          return;
+        }
         if (answer == null) {
           write(exchange, 404, "application/problem+json", "{\"status\":404,\"code\":\"none\"}");
           return;

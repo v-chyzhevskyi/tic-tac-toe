@@ -9,7 +9,7 @@ import com.tictactoe.session.domain.Session;
 import com.tictactoe.session.domain.SessionAlreadyStartedException;
 import com.tictactoe.session.domain.SessionNotFoundException;
 import com.tictactoe.session.domain.SimulationState;
-import com.tictactoe.session.domain.strategy.StrategyCatalog;
+import com.tictactoe.session.domain.strategy.CatalogFixtures;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -28,13 +28,13 @@ class StartSimulationTest {
   private final InMemorySessionRepository repository = new InMemorySessionRepository();
   private final List<UUID> launched = new CopyOnWriteArrayList<>();
   private final CreateSession createSession =
-      new CreateSession(new StrategyCatalog(new Random(1)), repository, clock, 100);
+      new CreateSession(CatalogFixtures.withoutModels(new Random(1)), repository, clock, 100, 5);
   private final StartSimulation startSimulation =
       new StartSimulation(repository, launched::add, clock);
 
   @Test
   void startMovesTheSessionToRunningAndLaunchesItOnce() {
-    Session session = createSession.execute("rule-based", "random");
+    Session session = createSession.execute("rule-based", null, "random", null);
 
     Session started = startSimulation.execute(session.id());
 
@@ -45,7 +45,7 @@ class StartSimulationTest {
 
   @Test
   void aSecondStartIsRefusedAndLaunchesNothing() {
-    Session session = createSession.execute("rule-based", "random");
+    Session session = createSession.execute("rule-based", null, "random", null);
     startSimulation.execute(session.id());
 
     assertThatThrownBy(() -> startSimulation.execute(session.id()))
@@ -62,7 +62,7 @@ class StartSimulationTest {
 
   @RepeatedTest(10)
   void concurrentStartsLaunchExactlyOnce() throws Exception {
-    Session session = createSession.execute("random", "random");
+    Session session = createSession.execute("random", null, "random", null);
     CountDownLatch go = new CountDownLatch(1);
     List<Future<Boolean>> results = new ArrayList<>();
     try (ExecutorService pool = Executors.newFixedThreadPool(8)) {

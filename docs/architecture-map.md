@@ -105,7 +105,8 @@ Deliberately minimal (idea-brief §5: no separate front-end app).
 - **Component library / design system:** none. One page, `session-service/src/main/resources/static/index.html` (S4).
 - **Design tokens:** a handful of CSS custom properties at the top of the page's `<style>`.
 - **Styling approach:** plain inline CSS. A CSS grid for the 3×3 board.
-- **Shared primitives:** none beyond the board grid, a start button and a status/move log.
+- **Shared primitives:** the board grid, `Button`, `StatusLine`, `MoveLog`, `StrategyPicker` (a labelled native `<select>`, also used for the language model pickers), `Notice` (`error` / `info`, `role="alert"`) and `OriginTag` (llm-players): an inline badge after each `MoveLog` row with variants `--strategy` (muted), `--model` (accent) and `--fallback` (warning; never styled like `--model`).
+- **Tokens added by llm-players:** `--warn-bg`, `--warn-border`, `--warn-fg`, used only by `OriginTag--fallback`.
 - **State / data-fetching:** `fetch` for `POST` start and `EventSource` for the SSE stream. No libraries.
 - **Closest UI precedent:** the placeholder `index.html` from S4. Every UI change edits that one file.
 

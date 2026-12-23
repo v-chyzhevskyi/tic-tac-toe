@@ -14,6 +14,9 @@ services:
       dockerfile: session-service/Dockerfile
     environment:
       ENGINE_BASE_URL: http://engine:8081
+      # The operator's model provider key, passed from the shell environment to this service only;
+      # never baked into an image or written to a file. Unset: the model strategy is unavailable.
+      MODEL_PROVIDER_KEY: ${MODEL_PROVIDER_KEY:-}
     ports:
       - "8080:8080"
     depends_on:
