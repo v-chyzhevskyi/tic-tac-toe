@@ -18,6 +18,18 @@ abstract class PageTestBase {
   static final String S2 = "00000000-0000-4000-8000-0000000000b2";
   static final String CATALOG = "{\"strategies\":[\"random\",\"rule-based\"]}";
 
+  /** A key is configured; the default is the second entry, to prove it is not just "first". */
+  static final String CATALOG_WITH_KEY =
+      "{\"strategies\":[\"random\",\"rule-based\",\"model\"],\"modelStrategy\":{\"id\":\"model\","
+          + "\"available\":true,\"unavailableReason\":null,"
+          + "\"languageModels\":[\"test/model-a\",\"test/model-b\"],"
+          + "\"defaultLanguageModel\":\"test/model-b\"}}";
+
+  static final String CATALOG_NO_KEY =
+      "{\"strategies\":[\"random\",\"rule-based\"],\"modelStrategy\":{\"id\":\"model\","
+          + "\"available\":false,\"unavailableReason\":\"No model provider key is configured.\","
+          + "\"languageModels\":null,\"defaultLanguageModel\":null}}";
+
   static Playwright playwright;
   static Browser browser;
 

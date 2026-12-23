@@ -66,12 +66,21 @@
       <label for="strategyX">X:</label>
       <select id="strategyX" disabled></select>
     </span>
+    <span class="picker" id="lm-picker-X" hidden>
+      <label for="languageModelX">X model:</label>
+      <select id="languageModelX" disabled></select>
+    </span>
     <span class="picker">
       <label for="strategyO">O:</label>
       <select id="strategyO" disabled></select>
     </span>
+    <span class="picker" id="lm-picker-O" hidden>
+      <label for="languageModelO">O model:</label>
+      <select id="languageModelO" disabled></select>
+    </span>
     <button id="start" type="button" disabled>Start Simulation</button>
   </section>
+  <div id="model-status" class="status-line" hidden></div>
   <div id="start-notice" class="notice notice--error" role="alert" hidden></div>
   <div id="session-notice" class="notice notice--error" role="alert" hidden></div>
 
@@ -105,6 +114,9 @@
     const PREFERRED = { X: "rule-based", O: "random" }; // the AC-01 example
     const el = (id) => document.getElementById(id);
     const pickers = { X: el("strategyX"), O: el("strategyO") };
+    const modelPickers = { X: el("languageModelX"), O: el("languageModelO") };
+    // The model strategy as /strategies described it; null when the response predates it.
+    let modelStrategy = null;
     const startButton = el("start");
     let strategiesLoaded = false;
     let starting = false;
@@ -120,18 +132,65 @@
     }
 
     function setControlsEnabled(enabled) {
-      pickers.X.disabled = !enabled;
-      pickers.O.disabled = !enabled;
+      for (const player of ["X", "O"]) {
+        pickers[player].disabled = !enabled;
+        modelPickers[player].disabled = !enabled;
+      }
       startButton.disabled = !enabled;
     }
 
     function fillPickers(strategies) {
+      const unavailable = modelStrategy && !modelStrategy.available ? modelStrategy.id : null;
       for (const player of ["X", "O"]) {
         const select = pickers[player];
         const keep = select.value;
-        select.replaceChildren(...strategies.map((name) => new Option(name, name)));
+        const options = strategies.map((name) => new Option(name, name));
+        if (unavailable !== null && !strategies.includes(unavailable)) {
+          const option = new Option(unavailable + " (unavailable)", unavailable);
+          option.disabled = true;
+          options.push(option);
+        }
+        select.replaceChildren(...options);
         const wanted = strategies.includes(keep) ? keep : PREFERRED[player];
         select.value = strategies.includes(wanted) ? wanted : strategies[0];
+      }
+      showModelPickers();
+    }
+
+    /** Refills every language model picker, keeping a value that is still offered (SCR-01). */
+    function fillModelPickers(languageModels, preferred) {
+      for (const player of ["X", "O"]) {
+        const select = modelPickers[player];
+        const keep = select.value;
+        select.replaceChildren(...languageModels.map((name) => new Option(name, name)));
+        const wanted = languageModels.includes(keep) ? keep : preferred;
+        select.value = languageModels.includes(wanted) ? wanted : languageModels[0];
+      }
+    }
+
+    function isModel(player) {
+      return modelStrategy !== null && pickers[player].value === modelStrategy.id;
+    }
+
+    /** A language model picker is shown beside a player iff its strategy is the model strategy. */
+    function showModelPickers() {
+      for (const player of ["X", "O"]) {
+        el("lm-picker-" + player).hidden = !isModel(player);
+      }
+    }
+
+    function describeModelStrategy(catalog) {
+      modelStrategy = catalog.modelStrategy || null;
+      if (modelStrategy && modelStrategy.available) {
+        fillModelPickers(modelStrategy.languageModels, modelStrategy.defaultLanguageModel);
+        hide(el("model-status"));
+      } else {
+        for (const player of ["X", "O"]) modelPickers[player].replaceChildren();
+        if (modelStrategy) {
+          show(el("model-status"), "Model strategy unavailable: " + modelStrategy.unavailableReason);
+        } else {
+          hide(el("model-status"));
+        }
       }
     }
 
@@ -151,6 +210,7 @@
         const response = await fetch("/api/v1/strategies");
         if (!response.ok) throw new Error("strategies " + response.status);
         const catalog = await response.json();
+        describeModelStrategy(catalog);
         fillPickers(catalog.strategies);
         strategiesLoaded = true;
         setControlsEnabled(true);
@@ -161,11 +221,30 @@
       }
     }
 
+    // Refusals whose detail is shown as it is: the system's own wording (AC-16).
+    const SHOWN_AS_IS = [
+      "session.unknown_strategy",
+      "session.limit_reached",
+      "session.model_unavailable",
+      "session.language_model_not_offered",
+      "session.language_model_not_allowed",
+      "session.model_limit_reached",
+    ];
+
     function refusalText(problem) {
-      if (problem.code === "session.unknown_strategy" || problem.code === "session.limit_reached") {
+      if (SHOWN_AS_IS.includes(problem.code) && problem.detail) {
         return problem.detail;
       }
       return problem.detail ? "Couldn't start the game. " + problem.detail : "Couldn't start the game.";
+    }
+
+    /** A language model is sent only for a model player; a hidden picker's value is dropped. */
+    function createRequest() {
+      const request = { strategyX: pickers.X.value, strategyO: pickers.O.value };
+      for (const player of ["X", "O"]) {
+        if (isModel(player)) request["languageModel" + player] = modelPickers[player].value;
+      }
+      return request;
     }
 
     async function start() {
@@ -178,12 +257,16 @@
         const created = await fetch("/api/v1/sessions", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ strategyX: pickers.X.value, strategyO: pickers.O.value }),
+          body: JSON.stringify(createRequest()),
         });
         if (!created.ok) {
           const problem = await readProblem(created);
           if (Array.isArray(problem.availableStrategies)) fillPickers(problem.availableStrategies);
+          if (Array.isArray(problem.availableLanguageModels)) {
+            fillModelPickers(problem.availableLanguageModels, problem.availableLanguageModels[0]);
+          }
           show(el("start-notice"), refusalText(problem));
+          if (problem.code === "session.model_unavailable") await loadStrategies();
           return;
         }
         const session = await created.json();
@@ -333,6 +416,8 @@
     }
 
     startButton.addEventListener("click", start);
+    pickers.X.addEventListener("change", showModelPickers);
+    pickers.O.addEventListener("change", showModelPickers);
     el("new-game").addEventListener("click", startNewGame);
     const linked = new URLSearchParams(location.search).get("session");
     loadStrategies();
