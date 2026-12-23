@@ -1,6 +1,7 @@
 package com.tictactoe.system;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -38,9 +39,18 @@ final class ServiceProcess implements AutoCloseable {
     this.log = log;
   }
 
-  /** Isolation defaults, each replaced by a test argument with the same name. */
+  /**
+   * Isolation defaults, each replaced by a test argument with the same name. Loopback only: on
+   * macOS a port free on every interface may still belong to another process on 127.0.0.1.
+   */
   private static final Map<String, String> ISOLATION =
-      Map.of("model.api-key", "", "model.base-url", "http://127.0.0.1:9");
+      Map.of(
+          "model.api-key",
+          "",
+          "model.base-url",
+          "http://127.0.0.1:9",
+          "server.address",
+          "127.0.0.1");
 
   static ServiceProcess start(String name, String jarProperty, Map<String, String> env)
       throws IOException {
@@ -118,7 +128,7 @@ final class ServiceProcess implements AutoCloseable {
   }
 
   private static int freePort() throws IOException {
-    try (ServerSocket socket = new ServerSocket(0)) {
+    try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
       return socket.getLocalPort();
     }
   }

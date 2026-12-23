@@ -41,7 +41,7 @@ class SessionStreamController implements AutoCloseable {
   }
 
   @GetMapping(
-      value = "/api/v1/sessions/{sessionId}/events",
+      value = {"/api/v1/sessions/{sessionId}/events", "/sessions/{sessionId}/events"},
       produces = MediaType.TEXT_EVENT_STREAM_VALUE)
   SseEmitter stream(
       @PathVariable UUID sessionId,

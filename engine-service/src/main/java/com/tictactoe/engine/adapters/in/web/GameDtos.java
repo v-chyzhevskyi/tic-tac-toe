@@ -16,7 +16,10 @@ final class GameDtos {
 
   private GameDtos() {}
 
-  /** As submitted. Boxed so a missing field is detectable; the cell is unbounded on purpose. */
+  /**
+   * As submitted. Boxed so a missing field is detectable; the cell is unbounded on purpose. Without
+   * a {@code seq} it is the game's next move.
+   */
   record MoveSubmission(Integer seq, Player player, CellInput cell) {}
 
   record CellInput(Integer row, Integer col) {}

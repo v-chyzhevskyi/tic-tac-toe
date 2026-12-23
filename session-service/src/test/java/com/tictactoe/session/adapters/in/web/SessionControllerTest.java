@@ -35,7 +35,8 @@ import tools.jackson.databind.json.JsonMapper;
     properties = "simulation.session-limit=40")
 class SessionControllerTest {
 
-  static final WireMockServer ENGINE = new WireMockServer(options().dynamicPort());
+  static final WireMockServer ENGINE =
+      new WireMockServer(options().dynamicPort().bindAddress("127.0.0.1"));
 
   static {
     ENGINE.start();
@@ -201,20 +202,52 @@ class SessionControllerTest {
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "{\"strategyX\":\"random\"}",
-        "{\"strategyO\":\"random\"}",
         "{\"strategyX\":\"random\",\"strategyO\":\"random\",\"extra\":1}",
         "{\"strategyX\":\"model\",\"strategyO\":\"random\",\"apiKey\":\"sk-123\"}",
         "{\"strategyX\":\"random\",\"strategyO\":\"random\",\"languageModelX\":7}",
-        "not json",
-        ""
+        "not json"
       })
   void aMalformedCreateIs400(String body) throws Exception {
     HttpResponse<String> response = post("/api/v1/sessions", body);
 
     assertProblem(response, 400, "invalid-request", "session.invalid_request");
     assertThat(json.readTree(response.body()).get("detail").asString())
-        .isEqualTo("Both strategyX and strategyO are required.");
+        .isEqualTo(
+            "The body is optional JSON: strategyX, strategyO, languageModelX, languageModelO.");
+  }
+
+  @Test
+  void aCreateWithoutABodyOrAStrategyUsesTheDefaults() throws Exception {
+    for (String body : new String[] {null, "", "{}"}) {
+      HttpResponse<String> response = post("/api/v1/sessions", body);
+
+      assertThat(response.statusCode()).as("body: " + body).isEqualTo(201);
+      JsonNode s = json.readTree(response.body());
+      assertThat(s.get("strategyX").asString()).isEqualTo("rule-based");
+      assertThat(s.get("strategyO").asString()).isEqualTo("random");
+    }
+  }
+
+  @Test
+  void theAssignmentsPathsCreateSimulateAndShowASession() throws Exception {
+    HttpResponse<String> created = post("/sessions", null);
+    assertThat(created.statusCode()).isEqualTo(201);
+    String id = json.readTree(created.body()).get("id").asString();
+
+    HttpResponse<String> started = post("/sessions/" + id + "/simulate", null);
+
+    assertThat(started.statusCode()).isEqualTo(202);
+    assertThat(json.readTree(started.body()).get("state").asString()).isEqualTo("RUNNING");
+    HttpResponse<String> details = get("/sessions/" + id);
+    assertThat(details.statusCode()).isEqualTo(200);
+    assertThat(json.readTree(details.body()).get("id").asString()).isEqualTo(id);
+    assertProblem(
+        post("/sessions/" + id + "/simulate", null),
+        409,
+        "session-already-started",
+        "session.already_started");
+    assertProblem(
+        get("/sessions/" + UUID.randomUUID()), 404, "session-not-found", "session.not_found");
   }
 
   @Test
@@ -242,6 +275,9 @@ class SessionControllerTest {
     assertThat(post("/api/v1/sessions/" + id + "/moves", "{\"row\":0,\"col\":0}").statusCode())
         .isIn(404, 405);
     assertThat(get("/api/v1/sessions").statusCode()).isIn(404, 405);
+    assertThat(post("/sessions/" + id + "/move", "{\"row\":0,\"col\":0}").statusCode())
+        .isIn(404, 405);
+    assertThat(get("/sessions").statusCode()).isIn(404, 405);
   }
 
   @Test

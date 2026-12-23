@@ -16,6 +16,7 @@ import com.tictactoe.session.domain.Confirmation;
 import com.tictactoe.session.domain.GameStatus;
 import com.tictactoe.session.domain.Mark;
 import com.tictactoe.session.domain.Player;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.time.Duration;
@@ -37,7 +38,7 @@ class EngineClientTest {
 
   @BeforeEach
   void start() {
-    engine = new WireMockServer(options().dynamicPort());
+    engine = new WireMockServer(options().dynamicPort().bindAddress("127.0.0.1"));
     engine.start();
     client = client(URI.create(engine.baseUrl()), Duration.ofMillis(300));
   }
@@ -80,7 +81,7 @@ class EngineClientTest {
   @Test
   void noEngineListeningIsUnavailable() throws Exception {
     int closedPort;
-    try (ServerSocket socket = new ServerSocket(0)) {
+    try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
       closedPort = socket.getLocalPort();
     }
     EngineClient down =
@@ -155,7 +156,7 @@ class EngineClientTest {
     stubProblem(
         400,
         "urn:tictactoe:problem:invalid-request",
-        "The move must have a move number of 1 or more, a player and a cell.");
+        "The move must have a player and a cell. A move number is optional, from 1.");
 
     EngineOutcome outcome = client.submitMove(GAME, 1, Player.X, new Cell(0, 0));
 

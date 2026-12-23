@@ -62,6 +62,17 @@ class SubmitMoveTest {
     assertThat(repository.findById(unknown)).isEmpty();
   }
 
+  @Test
+  void aMoveWithoutANumberIsTheNextOne() {
+    Game game = createGame.execute();
+    submitMove.execute(game.id(), 1, Player.X, 0, 0);
+
+    MoveConfirmation c = submitMove.executeNext(game.id(), Player.O, 1, 1);
+
+    assertThat(c.seq()).isEqualTo(2);
+    assertThat(getGame.execute(game.id()).lastSeq()).isEqualTo(2);
+  }
+
   @RepeatedTest(20)
   void twoIdenticalSubmissionsAtOnceApplyOnceAndShareTheConfirmation() throws Exception {
     Game game = createGame.execute();

@@ -103,7 +103,9 @@ One row per test. An AC that fans out to several levels has one row per level. L
 
 Every error and authorization AC (AC-02, 03, 07, 07b, 07c, 08, 09, 10, 11, 13, 14, 14b, 16, 17, 18) has its own rows above. The boundary and failure cases below are additional rows `implement` turns into tests at the level named.
 
-- Create with a missing strategy field or a body that is not JSON (integration) → expected: refused as a malformed request; no session; the engine is not called.
+- Create with a body that is not JSON (integration) → expected: refused as a malformed request; no session; the engine is not called.
+- Create with no body or without a strategy (integration) → expected: created with the default strategies, X = rule-based and O = random.
+- The assignment's own endpoints, without the `/api/v1` prefix and without move numbers (integration, system) → expected: they play a full game with the same rules and errors.
 - A session identifier that is not in identifier form on details, live stream or start (integration) → expected: the same answer as for an unknown session (AC-16).
 - The engine rejects the session's move request as malformed (integration) → expected: the session ends errored at once, no retry, no move shown. Owner decision 2026-12-22, closing a gap in feature ADR-0005, which classifies only the other refusals.
 - The budget resets after each confirmed move: a ≈ 4 s outage before move 3 and another before move 6 (integration) → expected: the game finishes; no errored event.

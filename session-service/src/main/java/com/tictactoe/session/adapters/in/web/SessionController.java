@@ -25,10 +25,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * The session API: strategies, create, start, details. There is deliberately no operation that
- * places a move (AC-17) and none that lists sessions (AC-16).
+ * places a move (AC-17) and none that lists sessions (AC-16). Every path also answers without
+ * {@code /api/v1}, and {@code /simulate} is {@code /start}: the assignment's own endpoints.
  */
 @RestController
-@RequestMapping("/api/v1")
+@RequestMapping({"/api/v1", ""})
 class SessionController {
 
   private static final Logger log = LoggerFactory.getLogger(SessionController.class);
@@ -55,10 +56,9 @@ class SessionController {
   }
 
   @PostMapping("/sessions")
-  ResponseEntity<SessionDetailsDto> create(@RequestBody CreateSessionRequest request) {
-    if (request.strategyX() == null || request.strategyO() == null) {
-      throw new InvalidSessionRequestException();
-    }
+  ResponseEntity<SessionDetailsDto> create(
+      @RequestBody(required = false) CreateSessionRequest body) {
+    CreateSessionRequest request = body == null ? CreateSessionRequest.EMPTY : body;
     Session session =
         createSession.execute(
             request.strategyX(),
@@ -84,7 +84,7 @@ class SessionController {
     return withSessionId(sessionId, () -> SessionDetailsDto.of(getSession.execute(sessionId)));
   }
 
-  @PostMapping("/sessions/{sessionId}/start")
+  @PostMapping({"/sessions/{sessionId}/start", "/sessions/{sessionId}/simulate"})
   ResponseEntity<SessionDetailsDto> start(@PathVariable UUID sessionId) {
     return withSessionId(
         sessionId,

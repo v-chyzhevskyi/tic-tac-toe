@@ -45,7 +45,8 @@ class SessionStreamControllerTest {
     {0, 0}, {0, 1}, {0, 2}, {1, 1}, {1, 0}, {1, 2}, {2, 1}, {2, 0}, {2, 2}
   };
 
-  static final WireMockServer ENGINE = new WireMockServer(options().dynamicPort());
+  static final WireMockServer ENGINE =
+      new WireMockServer(options().dynamicPort().bindAddress("127.0.0.1"));
 
   static {
     ENGINE.start();

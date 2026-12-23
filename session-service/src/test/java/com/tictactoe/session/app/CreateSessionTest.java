@@ -55,10 +55,21 @@ class CreateSessionTest {
   void anUnknownStrategyCreatesNothingAndReservesNoSlot() {
     assertThatThrownBy(() -> createSession.execute("minimax", null, "random", null))
         .isInstanceOf(UnknownStrategyException.class);
-    assertThatThrownBy(() -> createSession.execute("random", null, null, null))
+    assertThatThrownBy(() -> createSession.execute("random", null, "", null))
         .isInstanceOf(UnknownStrategyException.class);
 
     assertThat(repository.activeCount()).isZero();
+  }
+
+  @Test
+  void aMissingStrategyGetsThatPlayersDefault() {
+    Session neither = createSession.execute(null, null, null, null);
+    Session onlyO = createSession.execute(null, null, "rule-based", null);
+
+    assertThat(neither.strategyX()).isEqualTo(new StrategyName("rule-based"));
+    assertThat(neither.strategyO()).isEqualTo(new StrategyName("random"));
+    assertThat(onlyO.strategyX()).isEqualTo(new StrategyName("rule-based"));
+    assertThat(onlyO.strategyO()).isEqualTo(new StrategyName("rule-based"));
   }
 
   @Test
