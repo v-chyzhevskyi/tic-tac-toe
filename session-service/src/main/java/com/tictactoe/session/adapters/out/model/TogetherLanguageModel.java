@@ -1,0 +1,138 @@
+package com.tictactoe.session.adapters.out.model;
+
+import com.tictactoe.session.adapters.out.model.ChatDtos.ChatRequest;
+import com.tictactoe.session.adapters.out.model.ChatDtos.Message;
+import com.tictactoe.session.app.LanguageModel;
+import com.tictactoe.session.app.ModelOutcome;
+import com.tictactoe.session.app.ModelPrompt;
+import com.tictactoe.session.domain.LanguageModelName;
+import java.net.SocketTimeoutException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpTimeoutException;
+import java.time.Duration;
+import java.util.List;
+import java.util.Objects;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Calls Together AI's chat completions over {@link RestClient}, one HTTP attempt per call, and
+ * classifies every result by status alone (ADR-0004). It never reads the provider's error body,
+ * logs no request or response body, and sends the key only in the {@code Authorization} header
+ * (ADR-0007). The read timeout is the attempt limit, a backstop for a call that outlives its
+ * waiter.
+ */
+public class TogetherLanguageModel implements LanguageModel {
+
+  private static final Logger log = LoggerFactory.getLogger(TogetherLanguageModel.class);
+  private static final JsonMapper JSON = JsonMapper.builder().build();
+  private static final int MAX_TOKENS = 64;
+
+  private final RestClient http;
+  private final ApiKey key;
+
+  public TogetherLanguageModel(
+      RestClient.Builder builder,
+      URI baseUrl,
+      ApiKey key,
+      Duration connectTimeout,
+      Duration readTimeout) {
+    this.key = Objects.requireNonNull(key);
+    HttpClient jdk =
+        HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
+            .connectTimeout(connectTimeout)
+            .build();
+    JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(jdk);
+    factory.setReadTimeout(readTimeout);
+    this.http = builder.clone().baseUrl(baseUrl.toString()).requestFactory(factory).build();
+  }
+
+  @Override
+  public ModelOutcome ask(LanguageModelName model, ModelPrompt prompt) {
+    ChatRequest body =
+        new ChatRequest(
+            model.value(),
+            List.of(new Message("system", prompt.system()), new Message("user", prompt.user())),
+            ChatDtos.CELL,
+            MAX_TOKENS);
+    try {
+      return http.post()
+          .uri("/v1/chat/completions")
+          .contentType(MediaType.APPLICATION_JSON)
+          .accept(MediaType.APPLICATION_JSON)
+          .header(HttpHeaders.AUTHORIZATION, "Bearer " + key.value())
+          .body(body)
+          .exchange((request, response) -> {
+            int status = response.getStatusCode().value();
+            if (status == 200) {
+              return readCompletion(response.getBody().readAllBytes());
+            }
+            return byStatus(status);
+          });
+    } catch (RestClientException e) {
+      ModelOutcome.Cause cause =
+          isTimeout(e) ? ModelOutcome.Cause.TIMED_OUT : ModelOutcome.Cause.NO_CONNECTION;
+      log.warn("Model provider call failed: {}", cause);
+      return new ModelOutcome.Temporary(cause);
+    }
+  }
+
+  /** A chat completion's first message content is the answer; anything else is unexpected. */
+  private static ModelOutcome readCompletion(byte[] bytes) {
+    JsonNode root;
+    try {
+      root = JSON.readTree(bytes);
+    } catch (JacksonException e) {
+      log.warn("Model provider answered 200 with something that is not JSON");
+      return new ModelOutcome.Unexpected();
+    }
+    JsonNode message = root == null ? null : root.path("choices").path(0).get("message");
+    if (message == null || !message.isObject()) {
+      log.warn("Model provider answered 200 with something that is not a chat completion");
+      return new ModelOutcome.Unexpected();
+    }
+    JsonNode content = message.get("content");
+    if (content == null || content.isNull()) {
+      return new ModelOutcome.Answer("");
+    }
+    if (!content.isString()) {
+      log.warn("Model provider answered 200 with a message whose content is not text");
+      return new ModelOutcome.Unexpected();
+    }
+    return new ModelOutcome.Answer(content.asString());
+  }
+
+  private static ModelOutcome byStatus(int status) {
+    ModelOutcome outcome =
+        switch (status) {
+          case 401 -> new ModelOutcome.Permanent(ModelOutcome.Kind.KEY_REFUSED);
+          case 402 -> new ModelOutcome.Permanent(ModelOutcome.Kind.CREDIT_EXHAUSTED);
+          case 403, 404 -> new ModelOutcome.Permanent(ModelOutcome.Kind.MODEL_UNAVAILABLE);
+          case 429 -> new ModelOutcome.Temporary(ModelOutcome.Cause.RATE_LIMITED);
+          case 500, 503, 504, 524 -> new ModelOutcome.Temporary(ModelOutcome.Cause.SERVER_ERROR);
+          case 529 -> new ModelOutcome.Temporary(ModelOutcome.Cause.OVERLOADED);
+          default -> new ModelOutcome.Unexpected();
+        };
+    log.warn("Model provider answered {}", status);
+    return outcome;
+  }
+
+  private static boolean isTimeout(Throwable e) {
+    for (Throwable t = e; t != null; t = t.getCause()) {
+      if (t instanceof HttpTimeoutException || t instanceof SocketTimeoutException) {
+        return true;
+      }
+    }
+    return false;
+  }
+}

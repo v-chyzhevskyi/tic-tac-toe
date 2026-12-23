@@ -11,7 +11,7 @@
 | T04 | [Implement the strict AnswerReader: {"cell": 1..9} naming an empty cell, or an unusable reason](T04-answer-reader.md) | domain | candidate (take-home author) | S | — | done |
 | T05 | [Add ModelProperties with a redacting ApiKey, validated bounds and the model.* block in application.yml](T05-model-properties-and-api-key.md) | wiring | candidate (take-home author) | S | — | done |
 | T06 | [Implement ModelStrategy behind a LanguageModel port: attempt on a helper thread, retry with the reason, fallback, or StrategyFailure](T06-model-strategy.md) | app | candidate (take-home author) | M | T02, T03, T04 | done |
-| T07 | [Implement TogetherLanguageModel: strict-schema chat request, explicit timeouts, and status classification per ADR-0004](T07-together-language-model-adapter.md) | infra | candidate (take-home author) | M | T05, T06 | todo |
+| T07 | [Implement TogetherLanguageModel: strict-schema chat request, explicit timeouts, and status classification per ADR-0004](T07-together-language-model-adapter.md) | infra | candidate (take-home author) | M | T05, T06 | done |
 | T08 | [Inject strategies into StrategyCatalog with model availability, and validate language models and the no-key rule in CreateSession](T08-catalog-and-create-validation.md) | app | candidate (take-home author) | M | T01, T02, T05 | done |
 | T09 | [Reserve and release the model-session slot atomically with the running-session slot](T09-model-session-slot.md) | infra | candidate (take-home author) | S | T01, T05 | done |
 | T10 | [Put the move origin, each player's language model and startedAt/endedAt on the move event and session details](T10-origin-and-models-on-the-wire.md) | ports | candidate (take-home author) | S | T01 | done |

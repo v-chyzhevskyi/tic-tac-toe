@@ -1,0 +1,224 @@
+package com.tictactoe.session.adapters.out.model;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.http.Fault;
+import com.github.tomakehurst.wiremock.verification.LoggedRequest;
+import com.tictactoe.session.SentinelKey;
+import com.tictactoe.session.app.ModelOutcome;
+import com.tictactoe.session.app.ModelPrompt;
+import com.tictactoe.session.domain.Board;
+import com.tictactoe.session.domain.LanguageModelName;
+import com.tictactoe.session.domain.Player;
+import java.net.ServerSocket;
+import java.net.URI;
+import java.time.Duration;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+@ExtendWith(OutputCaptureExtension.class)
+class TogetherLanguageModelTest {
+
+  private static final String PATH = "/v1/chat/completions";
+  private static final LanguageModelName MODEL = new LanguageModelName("test/model-b");
+  private static final ModelPrompt PROMPT = new ModelPrompt(Board.empty(), Player.X, null);
+  private static final SentinelKey KEY = SentinelKey.generate();
+  private static final JsonMapper JSON = JsonMapper.builder().build();
+
+  private WireMockServer provider;
+  private TogetherLanguageModel client;
+
+  @BeforeEach
+  void start() {
+    provider = new WireMockServer(options().dynamicPort());
+    provider.start();
+    client = client(URI.create(provider.baseUrl()));
+  }
+
+  @AfterEach
+  void stop() {
+    provider.stop();
+  }
+
+  private static TogetherLanguageModel client(URI baseUrl) {
+    return new TogetherLanguageModel(
+        RestClient.builder(),
+        baseUrl,
+        ApiKey.of(KEY.value()),
+        Duration.ofMillis(500),
+        Duration.ofMillis(300));
+  }
+
+  private void replyWith(int status, String body) {
+    provider.stubFor(
+        post(PATH)
+            .willReturn(
+                aResponse()
+                    .withStatus(status)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(body)));
+  }
+
+  private static String completion(String contentJson) {
+    return "{\"id\":\"c1\",\"object\":\"chat.completion\",\"model\":\"test/model-b\",\"choices\":"
+        + "[{\"index\":0,\"finish_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":"
+        + contentJson
+        + "}}],\"usage\":{\"total_tokens\":12}}";
+  }
+
+  private static String errorBody() {
+    return "{\"error\":{\"message\":\"bad key "
+        + KEY.value()
+        + " <html>\",\"type\":\"x\",\"code\":\"y\"}}";
+  }
+
+  @Test
+  void aChatCompletionIsAnAnswerWithItsContent() {
+    replyWith(200, completion("\"{\\\"cell\\\": 5}\""));
+
+    assertThat(client.ask(MODEL, PROMPT)).isEqualTo(new ModelOutcome.Answer("{\"cell\": 5}"));
+  }
+
+  @Test
+  void anEmptyOrRefusingMessageIsStillAnAnswer() {
+    replyWith(200, completion("\"\""));
+    assertThat(client.ask(MODEL, PROMPT)).isEqualTo(new ModelOutcome.Answer(""));
+
+    replyWith(200, completion("null"));
+    assertThat(client.ask(MODEL, PROMPT)).isEqualTo(new ModelOutcome.Answer(""));
+
+    replyWith(200, completion("\"I would rather not play.\""));
+    assertThat(client.ask(MODEL, PROMPT))
+        .isEqualTo(new ModelOutcome.Answer("I would rather not play."));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"not json", "{}", "{\"choices\":[]}", "{\"choices\":[{}]}", "[1,2]"})
+  void aTwoHundredThatIsNotAChatCompletionIsUnexpected(String body) {
+    replyWith(200, body);
+
+    assertThat(client.ask(MODEL, PROMPT)).isEqualTo(new ModelOutcome.Unexpected());
+  }
+
+  @Test
+  void permanentStatusesNameTheirKind() {
+    assertStatus(401, new ModelOutcome.Permanent(ModelOutcome.Kind.KEY_REFUSED));
+    assertStatus(402, new ModelOutcome.Permanent(ModelOutcome.Kind.CREDIT_EXHAUSTED));
+    assertStatus(403, new ModelOutcome.Permanent(ModelOutcome.Kind.MODEL_UNAVAILABLE));
+    assertStatus(404, new ModelOutcome.Permanent(ModelOutcome.Kind.MODEL_UNAVAILABLE));
+  }
+
+  @Test
+  void temporaryStatusesUseOneAttempt() {
+    assertStatus(429, new ModelOutcome.Temporary(ModelOutcome.Cause.RATE_LIMITED));
+    assertStatus(500, new ModelOutcome.Temporary(ModelOutcome.Cause.SERVER_ERROR));
+    assertStatus(503, new ModelOutcome.Temporary(ModelOutcome.Cause.SERVER_ERROR));
+    assertStatus(504, new ModelOutcome.Temporary(ModelOutcome.Cause.SERVER_ERROR));
+    assertStatus(524, new ModelOutcome.Temporary(ModelOutcome.Cause.SERVER_ERROR));
+    assertStatus(529, new ModelOutcome.Temporary(ModelOutcome.Cause.OVERLOADED));
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {400, 413, 418, 422, 501, 302})
+  void everyOtherStatusIsUnexpected(int status) {
+    assertStatus(status, new ModelOutcome.Unexpected());
+  }
+
+  @Test
+  void aResetConnectionIsTemporary() {
+    provider.stubFor(post(PATH).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+
+    assertThat(client.ask(MODEL, PROMPT))
+        .isEqualTo(new ModelOutcome.Temporary(ModelOutcome.Cause.NO_CONNECTION));
+  }
+
+  @Test
+  void noListenerIsTemporary() throws Exception {
+    int closed;
+    try (ServerSocket socket = new ServerSocket(0)) {
+      closed = socket.getLocalPort();
+    }
+
+    assertThat(client(URI.create("http://127.0.0.1:" + closed)).ask(MODEL, PROMPT))
+        .isEqualTo(new ModelOutcome.Temporary(ModelOutcome.Cause.NO_CONNECTION));
+  }
+
+  @Test
+  void anAnswerSlowerThanTheReadTimeoutTimesOut() {
+    provider.stubFor(
+        post(PATH)
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withFixedDelay(1_000)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(completion("\"{\\\"cell\\\": 1}\""))));
+
+    assertThat(client.ask(MODEL, PROMPT))
+        .isEqualTo(new ModelOutcome.Temporary(ModelOutcome.Cause.TIMED_OUT));
+  }
+
+  @Test
+  void theRequestCarriesTheModelTheBearerKeyThePromptAndTheStrictSchema() {
+    replyWith(200, completion("\"{\\\"cell\\\": 5}\""));
+
+    client.ask(MODEL, new ModelPrompt(Board.empty(), Player.O, "cell 10 is off the board"));
+
+    provider.verify(
+        postRequestedFor(urlEqualTo(PATH))
+            .withHeader("Authorization", equalTo("Bearer " + KEY.value()))
+            .withHeader("Content-Type", equalTo("application/json")));
+    List<LoggedRequest> requests = provider.findAll(postRequestedFor(urlEqualTo(PATH)));
+    JsonNode body = JSON.readTree(requests.getFirst().getBodyAsString());
+    assertThat(body.get("model").asString()).isEqualTo("test/model-b");
+    assertThat(body.get("messages").get(0).get("role").asString()).isEqualTo("system");
+    assertThat(body.get("messages").get(1).get("role").asString()).isEqualTo("user");
+    assertThat(body.get("messages").get(1).get("content").asString())
+        .contains("You are O.")
+        .contains("cell 10 is off the board");
+    JsonNode format = body.get("response_format");
+    assertThat(format.get("type").asString()).isEqualTo("json_schema");
+    assertThat(format.get("json_schema").get("name").asString()).isEqualTo("cell");
+    assertThat(format.get("json_schema").get("strict").asBoolean()).isTrue();
+    assertThat(format.get("json_schema").get("schema"))
+        .isEqualTo(
+            JSON.readTree(
+                "{\"type\":\"object\",\"properties\":{\"cell\":{\"type\":\"integer\","
+                    + "\"minimum\":1,\"maximum\":9}},\"required\":[\"cell\"],"
+                    + "\"additionalProperties\":false}"));
+    assertThat(body.get("max_tokens").asInt()).isPositive();
+  }
+
+  @Test
+  void neitherTheKeyNorAnyBodyIsLogged(CapturedOutput output) {
+    for (int status : new int[] {401, 400, 500, 200}) {
+      replyWith(status, status == 200 ? "garbage " + KEY.value() : errorBody());
+      client.ask(MODEL, PROMPT);
+    }
+
+    assertThat(KEY.leakIn(output.getAll())).isNull();
+    assertThat(output.getAll()).doesNotContain("bad key").doesNotContain("Empty cells");
+  }
+
+  private void assertStatus(int status, ModelOutcome expected) {
+    replyWith(status, errorBody());
+    assertThat(client.ask(MODEL, PROMPT)).as("status " + status).isEqualTo(expected);
+  }
+}
