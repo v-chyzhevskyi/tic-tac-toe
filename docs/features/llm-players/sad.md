@@ -4,7 +4,7 @@ owner: "candidate (take-home author)"
 reviewers: ["Tech Lead", "Security Lead"]
 updated_at: "2026-12-23"
 feature_size: "M"
-target_surfaces: []  # filled in §4 — subset of: backend-service | web-frontend | mobile-app | desktop-app | cli | worker | library-sdk. Read (never re-derived) by api/sequences/tasks/plan-tests/review → _shared/surfaces.md
+target_surfaces: [backend-service, web-frontend]  # filled in §4 — subset of: backend-service | web-frontend | mobile-app | desktop-app | cli | worker | library-sdk. Read (never re-derived) by api/sequences/tasks/plan-tests/review → _shared/surfaces.md
 ---
 
 # Software Architecture Document — llm-players
@@ -114,19 +114,32 @@ C4Context
 
 ## 4. Solution strategy
 
-<!-- 🎯 Why: the 3–4 STRATEGIC PILLARS every ADR grows from. Without §4 each ADR looks random —
-     there's no umbrella. ⭐ The densest section — the blast-radius gate fires almost always here
-     (decisions are irreversible + multi-module).
-     📋 Write: 3–4 choices; each a heading + 2–3 sentences of rationale.
-     📌 «Store content as a table of typed blocks» is a pillar — ADR-0001 grows from it. -->
-
 **Top strategic choices (the seeds for ADRs):**
 
-1. **<e.g. Module isolation through events>** — <2–3 sentences citing quality goals + constraints>.
-2. **<e.g. Single-store persistence>** — <2–3 sentences>.
-3. **<e.g. Server-rendered read side>** — <2–3 sentences>.
+1. **Target surfaces: `[backend-service, web-frontend]`, engine untouched** ([ADR-0001](adr/0001-extend-the-session-service-and-the-game-page-and-leave-the-engine-unchanged.md)). `session-service` gains the model strategy, the provider client, the model-session limit and the move origin. The game page gains the language model pickers, the "unavailable" state, the origin column and the thinking state: `ux-flows.md` SCR-01 and SCR-02, which carry AC-01, AC-04, AC-13, AC-17 and AC-19. `engine-service` gets no change at all, and a model's cell reaches it as an ordinary sequenced move (AC-11, quality goal 1).
+   - *UI architecture (inline, no ADR):* the page stays the client-rendered static `index.html` with inline vanilla JS, `fetch` and `EventSource` (auto-play-game [ADR-0002](../auto-play-game/adr/0002-render-the-game-page-client-side-from-sse-events.md)). A framework is excluded by the no-toolchain constraint (CLAUDE.md §UI). No state management or routing: still one page and one followed session.
+2. **Widen the `Strategy` port to return a proposed move with its origin** ([ADR-0002](adr/0002-widen-the-strategy-port-to-return-a-proposed-move-with-its-origin.md)). `choose(board, me)` returns a `ProposedMove` (cell plus `MoveOrigin`) and may throw a typed `StrategyFailure` carrying an `ErrorReason`. random and rule-based return origin "strategy". The model strategy waits on the session's own virtual thread, which is cheap (auto-play-game ADR-0004). The simulation loop handles every strategy the same way: a failure ends the session as errored with its reason, and a proposed move goes to the engine. This is the spec's central claim, that the port really extends (spec §1). No `instanceof` on the strategy kind appears in the loop.
+3. **Bound each model move by one deadline and cut the call in flight at it** ([ADR-0003](adr/0003-bound-each-model-move-by-one-deadline-and-cut-the-call-in-flight-at-it.md)).
+   - The thinking budget starts when the move is asked, right after the previous confirmed move or right after the game is created for move 1 (AC-17). It allows ≤ 3 attempts and ≤ 10 s.
+   - Each attempt waits at most **min(attempt limit, time left)**. The attempt limit is 5 s by default, configurable 1–10 s and never above the thinking time (closes spec §8 OQ-4).
+   - The call runs on a helper virtual thread, and the session thread waits on it with a timeout. At the deadline the call is cancelled and any later answer is ignored (AC-07).
+   - An interrupt from shutdown ends the wait with no fallback move and no engine call (spec §6 Shutdown).
+   - The pause before the move is sent is `max(0, pace − thinking time)` (AC-17). Every strategy now follows "choose, then pause the remainder", which is the same pace as before for random and rule-based.
+4. **Classify provider failures by HTTP status, and treat anything unlisted as an unexpected failure** ([ADR-0004](adr/0004-classify-provider-failures-by-http-status-and-treat-anything-unlisted-as-unexpected.md)).
+   - *Temporary*, which uses one attempt (AC-08): no connection, the attempt timed out, 429, 500, 503, 504, 524, 529.
+   - *Permanent*, which ends the session as errored at once with no fallback (AC-09): 401 → "the model provider refused the key"; 402 → "the model provider credit is exhausted"; 403 and 404 → "the chosen language model is not available to this key".
+   - *Unexpected*, which also ends it as errored at once (AC-10b): every other status, and a 200 whose body is not a chat completion → "the model provider failed unexpectedly". A fault in our own model-strategy code → "the model strategy failed".
+   - A 200 carrying one message, even an empty, cut-off or refusing one, is an **answer** for the reader to judge (AC-05, AC-10b).
+   - The error body's `message`, `type` and `code` are never read: Together does not document their values, and its text is untrusted (AC-16).
+5. **Ask for the cell as a JSON object and read it strictly** ([ADR-0005](adr/0005-ask-for-the-cell-as-a-json-object-and-read-it-strictly.md)).
+   - Every request carries a strict JSON schema, `{"cell": integer 1..9}` with no other property. The prompt also states it, and shows the board numbered 1–9 row by row, the player's mark and, on a retry, why the last answer was unusable.
+   - A pure `AnswerReader` in `domain` trims leading and trailing whitespace and line breaks, and nothing else. It then requires exactly one JSON object with exactly one integer property `cell` in 1..9, naming an empty cell. Anything else is unusable, with a specific reason fed into the next attempt (AC-05, AC-06).
+6. **Carry the move origin on every confirmed move and derive the thinking state on the page** ([ADR-0006](adr/0006-carry-the-move-origin-on-every-confirmed-move-and-derive-the-thinking-state-on-the-page.md)).
+   - `ConfirmedMove` gains its `MoveOrigin`, and so do the `move` event and the session details. The existing replay-on-subscribe (auto-play-game ADR-0006) gives AC-12 for free, and an identical retry records the origin once.
+   - The page shows "<player> is thinking" whenever the session is running and the player to move uses the model strategy, from Start or from the previous `move` event. No new SSE event type is added.
+   - The strategies response tells the page whether the model strategy is available, the reason if it is not, and the offered language models in order with the default (AC-13, AC-19). The `api` stage fixes the shape.
 
-Each tactical decision in later sections should trace to one of these seeds. Tactical decisions that *contradict* a strategic choice are red flags — surface them in §11.
+Each tactical decision in later sections should trace to one of these seeds. A tactical decision that *contradicts* a strategic choice is a red flag and belongs in §11.
 
 ## 5. Building block view
 
