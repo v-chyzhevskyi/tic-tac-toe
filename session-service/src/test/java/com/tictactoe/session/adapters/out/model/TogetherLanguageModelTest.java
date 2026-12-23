@@ -22,6 +22,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -218,7 +219,16 @@ class TogetherLanguageModelTest {
             ApiKey.of(KEY.value()),
             Duration.ofMillis(500),
             Duration.ofSeconds(5));
-    Thread call = Thread.ofVirtual().start(() -> patient.ask(MODEL, PROMPT));
+    CompletableFuture<ModelOutcome> outcome = new CompletableFuture<>();
+    Thread call =
+        Thread.ofVirtual()
+            .start(() -> {
+              try {
+                outcome.complete(patient.ask(MODEL, PROMPT));
+              } catch (Throwable t) {
+                outcome.completeExceptionally(t);
+              }
+            });
     long until = System.nanoTime() + Duration.ofSeconds(2).toNanos();
     while (provider.getAllServeEvents().isEmpty() && System.nanoTime() < until) {
       Thread.sleep(10);
@@ -229,6 +239,8 @@ class TogetherLanguageModelTest {
     call.join(Duration.ofSeconds(2));
 
     assertThat(call.isAlive()).isFalse();
+    assertThat(outcome)
+        .isCompletedWithValue(new ModelOutcome.Temporary(ModelOutcome.Cause.TIMED_OUT));
     assertThat(output.getAll()).doesNotContain("Model provider call failed");
   }
 
