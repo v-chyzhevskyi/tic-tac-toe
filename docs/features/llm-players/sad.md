@@ -479,13 +479,28 @@ Spec §8's four open questions are all closed by this SAD: OQ-1 in §10 R-1, OQ-
 
 ## 12. Glossary
 
-<!-- 🎯 Why: ⭐ the DOMAIN GLOSSARY that ends arguments a year later («checkpoint — weekly or
-     biweekly? quarter — calendar or fiscal?»).
-     📋 Write: a term / meaning table. Business + technical terms mixed.
-     📌 e.g. «Lesson | a unit inside a course made of blocks (text, video)». -->
+Terms from the project glossary ([`CONTEXT.md`](../../../CONTEXT.md), canonical) that this SAD uses, plus feature terms surfaced during design. Rows marked † are not yet in `CONTEXT.md`. Add them with `/sdd:glossary` before they drift.
 
 | Term | Meaning |
 |---|---|
-| <e.g. domain object A> | <its meaning in this domain> |
-| <e.g. domain object B> | <its meaning> |
-| <e.g. domain invariant name> | <the rule, in plain language> |
+| automated player | One of the two sides in a session (X or O) whose moves the system makes. X always moves first. Not the demo viewer |
+| confirmed move | A move the engine accepted and applied. Only confirmed moves are recorded and shown. It now carries its move origin. Not a proposed move |
+| demo viewer | The person on the game page who chooses strategies and language models, presses Start and watches. Never makes a move |
+| fallback move | A random empty cell that the model strategy picks itself when its language model gave no usable answer within the thinking budget. It is chosen before the engine is asked, and always shown as a fallback. Not a substituted move after an engine failure |
+| hiring reviewer | The engineer who, in one sitting, reads the code, README and tests, and runs the system once, usually without a key |
+| language model | A hosted text-generating model, named in the offered list, that the model strategy asks for each move of its player. Its answer is only ever a proposed move |
+| model provider | The outside paid service running the language models (Together AI), reached with the operator's own key. Never sees the session or the engine |
+| move origin | What a confirmed move records about where its cell came from: the strategy itself, the language model's answer, or a fallback move, plus, for the model strategy, the attempts and the thinking time (and, for a fallback, its reason) |
+| operator | Whoever starts the system and sets its configuration: the key, the offered list, the default, lower limits. Not the demo viewer |
+| session | One run of the simulation: its strategies, its language model per model player, its confirmed moves with their origins and its simulation state. Plays exactly one game |
+| strategy | A named rule by which an automated player picks its next cell: random, rule-based, or model (ask a chosen language model). Fixed per player at Start |
+| thinking budget | The most time (10 s) and attempts (3) the model strategy may spend getting one usable answer before it makes a fallback move. Not the retry budget |
+| proposed move † | The cell a strategy picked, with its origin, before the engine has ruled on it (`ProposedMove`, ADR-0002) |
+| unusable answer † | A language model answer that does not name exactly one empty cell in the asked form, `{"cell": 1..9}` after trimming. It uses one attempt and is asked again with its reason (ADR-0005) |
+| attempt limit † | The most one provider call within a thinking budget may take: 5 s by default, never above the thinking time. A call cut at it is a temporary failure (ADR-0003) |
+| temporary / permanent provider failure † | Temporary: no connection, the attempt limit, 429, 500, 503, 504, 524, 529, which use one attempt. Permanent: 401, 402, 403, 404, which end the session as errored with a named reason (ADR-0004) |
+| fallback reason † | The one plain reason a fallback move carries: "no usable answer", "no answer in time" or "the model provider was temporarily unavailable" (AC-04) |
+| offered list † | The operator's ordered list of language models with one default, the only models the provider is ever asked to use (AC-15, AC-19) |
+| model-session limit † | At most 5 sessions with at least one model player created or running at once. The operator may only lower it (AC-14) |
+| thinking state † | The page's "<player> is thinking" indicator, shown while the session is running and the player to move uses the model strategy. Derived on the page (ADR-0006) |
+| model provider key † | The operator's credential, from `MODEL_PROVIDER_KEY` only, held as a redacted `ApiKey` and never shown or logged (ADR-0007) |
