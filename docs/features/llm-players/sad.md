@@ -74,37 +74,42 @@ When goals conflict, the lower number wins. For example, the page says "the mode
 
 ## 3. Context and scope
 
-<!-- 🎯 Why: draws the SYSTEM BOUNDARY — who talks to it from outside, where the trust zone ends.
-     Without §3, §5 and §8 (authorization) blur — unclear what's «inside» vs «outside».
-     📋 Write: 2–3 sentences of business context + an external-systems table + a C4Context block.
-     📌 «External: none (deliberate, no third-party in v1)» is itself a decision worth stating.
-     Trust boundary — the line past which you don't trust data without checking it.
-     Never N/A — greenfield still draws the planned actors + external systems. -->
+A demo viewer opens the same single game page, chooses a strategy for X and for O and, for a model player, one of the operator's offered language models, presses Start and watches the game play out with each move's origin. An operator starts the system with their own model provider key and offered list, or with no key at all. A hiring reviewer reads the code and tests, runs them with no key, and inspects session details over HTTP. The system boundary is unchanged: `engine-service` and `session-service` plus the page that `session-service` serves. What is new is **the first outside system**. `session-service` calls the model provider over the public internet, and only from a model player's move.
 
-<Business context in 2–3 sentences. What the system does for whom.>
-
-<!-- brownfield: <one-line scan summary> (or «N/A — greenfield repo» if no source existed) -->
+<!-- brownfield: auto-play-game shipped — session-service has a synchronous Strategy port (Cell choose(Board, Player)) with random and rule-based in a StrategyCatalog, one virtual-thread loop per session (choose → submit with retry → record → pace), SessionFeed SSE with replay, an atomic running-session counter in InMemorySessionRepository, SimulationProperties validated in its compact constructor, EngineClient on RestClient + JDK HttpClient. No secret handling exists anywhere. docs/architecture-map.md is still greenfield-bootstrap (reflects 4f87a86); this SAD cites the code directly. -->
 
 **External systems (in / out):**
 
 | Actor or system | Type | Interaction |
 |---|---|---|
-| <author role> | Person | <what they do> |
-| <external service> | System (internal/external) | <interaction> |
-| <identity provider> | System (external) | <provides auth tokens> |
+| demo viewer | Person | Opens the game page in a desktop browser, chooses strategies and a language model per model player, presses Start, watches moves, their origins and the thinking state. Never places a move |
+| hiring reviewer | Person | Runs `./run.sh` and `./gradlew test`, usually with no key. Reads session details (now with move origins) and the engine's game over HTTP |
+| operator | Person | Starts the system and sets its configuration: the model provider key (environment only), the offered language models with one default, and optionally lower limits. Never uses the page to do so |
+| model provider (Together AI) | System (external, paid) | Receives one chat-completion request per attempt from `session-service`: the chosen offered language model, the board, the player's mark and, on a retry, why the last answer was unusable. Returns an answer or an error. Never sees the session, the engine or any id |
 
-**C4 Context (L1):** <!-- syntax → references/c4-mermaid-syntax.md. Real names, no <placeholder> stubs. -->
+**Trust boundary.**
+- The model provider sits **outside** it. Everything it returns is untrusted input. An answer counts only after it passes the session's own check (exactly one empty cell, AC-06). The raw answer and the provider's error text never reach the page, a move event, session details or a log line (AC-16).
+- The key crosses the boundary in exactly one place: the `Authorization` header of requests to the configured provider base URL.
+- In every test the base URL points at a local stub, and the real provider host is unreachable from the test JVMs (spec §6 Test isolation).
+- The engine's trust position is unchanged (auto-play-game §3): a language model's cell is a proposed move, and the engine rules on it like any other (AC-11).
+
+**C4 Context (L1):**
 
 ```mermaid
 C4Context
-    title <feature> — System Context
+    title llm-players - System Context
 
-    Person(actor, "<Actor role>", "<intent>")
-    System(app, "<Our system>", "<one-sentence description>")
-    System_Ext(ext, "<External system>", "<one-sentence description>")
+    Person(viewer, "demo viewer", "Chooses strategies and a language model per model player, presses Start, watches moves and their origins")
+    Person(reviewer, "hiring reviewer", "Runs the system and the tests without a key, inspects session details and engine game state")
+    Person(operator, "operator", "Starts the system with an optional model provider key and the offered language models")
 
-    Rel(actor, app, "<interaction>", "<protocol>")
-    Rel(app, ext, "<interaction>", "<protocol>")
+    System(ttt, "Distributed Tic Tac Toe", "Two services play a game automatically; a model player asks a language model for each move; a single page shows confirmed moves and their origins live")
+    System_Ext(provider, "model provider (Together AI)", "Hosted, paid language models behind a chat-completions API")
+
+    Rel(viewer, ttt, "Starts a session and watches it", "Browser, HTTP + server-sent events")
+    Rel(reviewer, ttt, "Runs, tests, inspects session details and engine game state", "Shell, HTTP/JSON")
+    Rel(operator, ttt, "Sets the key, the offered language models and lower limits", "Environment, application configuration")
+    Rel(ttt, provider, "Asks a language model for one cell, up to 3 attempts per move", "HTTPS/JSON, bearer key")
 ```
 
 ## 4. Solution strategy
