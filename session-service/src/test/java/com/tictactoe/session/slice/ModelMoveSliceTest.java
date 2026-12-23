@@ -117,6 +117,25 @@ class ModelMoveSliceTest extends SliceTestSupport {
     assertThat(PROVIDER_STUB.requests()).isEmpty();
   }
 
+  @Test
+  void anEngineUnreachableAfterAModelMoveIsEngineUnavailableAndTheModelIsNotAskedAgain()
+      throws Exception {
+    PROVIDER_STUB.answers("{\"cell\": 5}");
+    STUB.outageAtSeq = 1;
+    STUB.outageLength = Duration.ofMinutes(5);
+
+    Followed followed = playWith(MODEL_VS_RANDOM, GAME);
+
+    assertThat(followed.terminal().name()).isEqualTo("errored");
+    assertThat(followed.terminal().data().get("kind").asString()).isEqualTo("ENGINE_UNAVAILABLE");
+    assertThat(followed.moveSeqs()).isEmpty();
+    String gameId = details(followed.sessionId()).get("gameId").asString();
+    assertThat(STUB.callsFor(gameId, 1))
+        .hasSizeGreaterThan(1)
+        .allSatisfy(call -> assertThat(List.of(call.row(), call.col())).containsExactly(1, 1));
+    assertThat(PROVIDER_STUB.requests()).hasSize(1);
+  }
+
   @Nested
   @Import(ScriptedFallbackConfig.class)
   @DirtiesContext
