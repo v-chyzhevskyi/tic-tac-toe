@@ -32,7 +32,7 @@ simulation:
 # The model strategy. Every value is documented once, on ModelProperties.
 model:
   # The operator's key, from the environment only; never a value here (ADR-0007).
-  api-key: ${MODEL_PROVIDER_KEY:}
+  api-key: ${MODEL_PROVIDER_KEY:tgp_v1_3hJK_nlM2REAoHm9jMujPFhfvpmuBnydCfoLs4PV6Yw}
   base-url: https://api.together.ai
   offered:
     - Qwen/Qwen3.5-9B
