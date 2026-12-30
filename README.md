@@ -9,6 +9,12 @@ as it happens.
   to apply every move, records only the moves the engine confirmed, and streams them to the page over
   SSE. It also serves the page.
 
+> **Reviewing this?** This README and the decision records ([`docs/adr/`](docs/adr/),
+> [`auto-play-game`](docs/features/auto-play-game/adr/), [`llm-players`](docs/features/llm-players/adr/))
+> are enough. The rest of `docs/features/` is working context for AI agents: specs and
+> contracts that let Claude Code continue the work without rediscovering decisions. You don't need
+> it to review the code.
+
 ## How to run
 
 Prerequisite: a JDK 21. The Gradle wrapper fetches the rest; on Linux, see the one extra step below.

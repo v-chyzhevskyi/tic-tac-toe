@@ -55,5 +55,4 @@ Waiting goes through an injected `Pacer` and all time reads go through an inject
 ## Links
 
 - Spec: [[../spec.md]] AC-01, AC-04, AC-07c, AC-12, AC-18, §6 Game duration, Start responsiveness, Concurrency
-- SAD: [[../sad.md]] §4, §6
 - Related ADR: [[0005-retry-engine-calls-within-a-5s-per-move-deadline]], [[0006-replay-confirmed-moves-on-every-sse-subscription]]

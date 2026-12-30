@@ -47,6 +47,4 @@ The feature runs as two Spring Boot services and one game page. Downstream stage
 ## Links
 
 - Spec: [[../spec.md]] §1, US-01..US-04
-- UX flows: [[../ux-flows.md]] SCR-01..SCR-03
-- SAD: [[../sad.md]] §4, §5
 - Related ADR: [[0002-render-the-game-page-client-side-from-sse-events]]

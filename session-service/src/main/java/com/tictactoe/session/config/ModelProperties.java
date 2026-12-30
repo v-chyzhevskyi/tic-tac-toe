@@ -11,10 +11,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.boot.context.properties.bind.Name;
 
 /**
- * The model strategy (sad §8 Configuration). Bound from {@code model.*}; every value is documented
- * here, once. An inconsistent set refuses start-up with an error that names the setting, never its
- * value. No key is not an error: the model strategy is then unavailable (AC-13). The caps are hard:
- * the operator may lower a limit, never raise it (spec §6).
+ * The model strategy. Bound from {@code model.*}; every value is documented here, once. An
+ * inconsistent set refuses start-up with an error that names the setting, never its value. No key
+ * is not an error: the model strategy is then unavailable (AC-13). The caps are hard: the operator
+ * may lower a limit, never raise it (spec §6).
  *
  * @param apiKey the operator's provider key, from {@code MODEL_PROVIDER_KEY} only; redacted
  *     everywhere (ADR-0007). Empty means no key

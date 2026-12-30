@@ -9,7 +9,7 @@ feature_size: "M"
 # Spec — auto-play-game
 
 > **Glossary:** [CONTEXT](../../../CONTEXT.md) (project-wide; no feature-level CONTEXT.md)
-> **Reference module / docs / channels used:** [`docs/idea-brief.md`](../../idea-brief.md), [`docs/architecture-map.md`](../../architecture-map.md), and the take-home assignment document supplied by the owner (Backend Engineer home assignment; not committed to the repo).
+> **Reference module / docs / channels used:** [`docs/architecture-map.md`](../../architecture-map.md), and the take-home assignment document supplied by the owner (Backend Engineer home assignment; not committed to the repo).
 
 ## 1. Context
 

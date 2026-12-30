@@ -47,6 +47,4 @@ ADR-0001 declares a web-frontend surface. The page must start a session, follow 
 ## Links
 
 - Spec: [[../spec.md]] §3, AC-05, AC-06, AC-17
-- UX flows: [[../ux-flows.md]] Platform decisions
-- SAD: [[../sad.md]] §4, §5
 - Related ADR: [[0001-declare-backend-service-and-web-frontend-surfaces]], [[0006-replay-confirmed-moves-on-every-sse-subscription]]

@@ -9,7 +9,7 @@ scope: foundational
 
 ## Context
 
-The assignment allows in-memory storage. A database adds a moving part the reviewer has to start (idea-brief §5). We still need clear ownership of state across two services (idea-brief §6, "two services holding game data").
+The assignment allows in-memory storage. A database adds a moving part the reviewer has to start. We still need clear ownership of state across two services.
 
 ## Decision
 

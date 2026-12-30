@@ -43,7 +43,7 @@ public class TogetherLanguageModel implements LanguageModel {
 
   /**
    * A completion of {@link #MAX_TOKENS} tokens is a few hundred bytes; a 200 body larger than this
-   * is untrusted output that is never buffered whole (sad §8).
+   * is untrusted output that is never buffered whole.
    */
   static final int MAX_BODY_BYTES = 64 * 1024;
 

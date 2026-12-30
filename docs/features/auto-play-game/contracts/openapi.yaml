@@ -1,10 +1,8 @@
-# Contract for auto-play-game — DERIVED, not hand-written:
-#   fields + constraints  ← data-model.md (Game, MoveConfirmation, Session, ConfirmedMove, ErrorReason)
-#   error responses       ← sad.md §6 alt-branches (Critical flows 1–3, Flows 4–8) + ADR-0003 check order
-#   endpoint list + shape ← spec.md §4 US-01..US-09 / §5 AC-01..AC-19
-# Traceability per field: api-sync-report.md. SSE event contract: events.md.
+# Contract for auto-play-game. Describes the API as built; keep it in step with the controllers and DTOs.
+# Endpoints and behaviour follow spec.md §4 US-01..US-09 / §5 AC-01..AC-19
+# SSE event contract: events.md.
 #
-# Deviations from the api-skill defaults (each recorded in api-sync-report.md):
+# Deviations from the api-skill defaults:
 #   - Error body = RFC 9457 Problem Details + `code` extension (repo convention, CLAUDE.md / architecture-map §Conventions).
 #   - No BearerAuth: no authentication by design (spec §3 non-goal, §6.1). Global `security: []`.
 #   - No Idempotency-Key: a move is idempotent by (gameId, seq) — ADR-0003 rejected a key-based cache.
@@ -57,9 +55,8 @@ paths:
       tags: [engine]
       summary: Create a game
       description: |
-        Creates an empty game, X to move first. Called by the session's simulation loop (Critical flow 1,
-        Flow 5). Not idempotent: a retried create whose answer was lost leaves an orphan game, which the
-        retention sweep removes (SAD §11, ADR-0007). Takes no request body.
+        Creates an empty game, X to move first. Called by the session's simulation loop. Not idempotent: a retried create whose answer was lost leaves an orphan game, which the
+        retention sweep removes (ADR-0007). Takes no request body.
       operationId: createGame
       responses:
         "201":
@@ -90,7 +87,7 @@ paths:
     get:
       tags: [engine]
       summary: Get the engine's view of a game
-      description: The engine's board, status, outcome and applied moves, so a reviewer can compare it with the session's details (US-07, AC-15, Flow 8).
+      description: The engine's board, status, outcome and applied moves, so a reviewer can compare it with the session's details (US-07, AC-15).
       operationId: getGame
       responses:
         "200":
@@ -122,7 +119,7 @@ paths:
       description: |
         Submits move `seq` for `player` at `cell`. Without `seq` it is the game's next move, numbered inside
         the same atomic update; such a move is not safe to resend, so the session always sends `seq`. Evaluated inside one atomic per-game update, in this
-        order (ADR-0003, Flow 6). The order matters:
+        order (ADR-0003). The order matters:
         1. unknown game → 404 `game.not_found` (AC-09);
         2. `seq ≤ N` and `player` is not the player who made move `seq` → 422 `game.out_of_turn`
            (AC-14: a move naming the other player is refused as out of turn), whatever the cell;
@@ -272,7 +269,7 @@ paths:
       description: |
         Creates a session in state CREATED with a strategy per automated player. The running-session limit
         (100 sessions that are created or running) is checked and a slot reserved in one atomic step, so a
-        refused create leaves no session (AC-03, Flow 4). Does not start the game: Start calls create, then
+        refused create leaves no session (AC-03). Does not start the game: Start calls create, then
         start (AC-01). Not idempotent. A retried create makes a second independent session, which is
         harmless (AC-04). There is deliberately no GET on this path: sessions are never listed (AC-16).
       operationId: createSession
@@ -350,7 +347,7 @@ paths:
     get:
       tags: [session]
       summary: Get a session's details
-      description: Strategies, simulation state, the engine game id, board, game status and confirmed moves in order (US-07, AC-15, Flow 8). The game status is the engine's. The simulation state is shown separately and may differ from it for an errored session (AC-12).
+      description: Strategies, simulation state, the engine game id, board, game status and confirmed moves in order (US-07, AC-15). The game status is the engine's. The simulation state is shown separately and may differ from it for an errored session (AC-12).
       operationId: getSession
       responses:
         "200":
@@ -406,7 +403,7 @@ paths:
         Moves the session from CREATED to RUNNING with a compare-and-set and returns at once, without waiting
         for the game (AC-01, Start p95 ≤ 300 ms). The game is created and played in the background (ADR-0004).
         Succeeds even when the engine is down. The session then errors live once the retry budget is spent
-        (AC-07c, Flow 5). A session plays its game once (AC-18). Takes no request body.
+        (AC-07c). A session plays its game once (AC-18). Takes no request body.
       operationId: startSimulation
       responses:
         "202":
@@ -452,7 +449,7 @@ paths:
       tags: [session]
       summary: Follow a session's live event stream (SSE)
       description: |
-        Server-sent events (ADR-0006, Critical flow 3). On subscribe the stream first replays the confirmed
+        Server-sent events (ADR-0006). On subscribe the stream first replays the confirmed
         moves after `Last-Event-ID` (all of them when it is absent, as on a page load), then sends live
         `move` events. If the session has finished or errored it sends the terminal `finished` / `errored`
         event and completes. Event names, ids and payloads are specified in `events.md`. The payloads are

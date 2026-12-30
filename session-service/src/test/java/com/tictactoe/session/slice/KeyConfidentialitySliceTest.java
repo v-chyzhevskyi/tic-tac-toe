@@ -74,8 +74,8 @@ class KeyConfidentialitySliceTest extends SliceTestSupport {
   }
 
   /**
-   * Spec §6.1 / sad §8 Prompt content: a prompt carries only the board, the mark and the unusable
-   * reason, never the session id, the game id or the key, on a first ask or on a retry.
+   * Spec §6.1: a prompt carries only the board, the mark and the unusable reason, never the session
+   * id, the game id or the key, on a first ask or on a retry.
    */
   @Test
   void noPromptCarriesTheSessionIdTheGameIdOrTheKey() throws Exception {

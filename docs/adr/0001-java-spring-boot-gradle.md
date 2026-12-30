@@ -9,7 +9,7 @@ scope: foundational
 
 ## Context
 
-This is a hiring take-home for a Backend Engineer role. It needs two HTTP microservices: one makes synchronous service-to-service calls with timeouts and retries, and the other pushes moves to a browser. The reviewer runs it once, so every setup step costs us (idea-brief §3). The author's machine has a JDK but no Docker or Go.
+This is a hiring take-home for a Backend Engineer role. It needs two HTTP microservices: one makes synchronous service-to-service calls with timeouts and retries, and the other pushes moves to a browser. The reviewer runs it once, so every setup step costs us. The author's machine has a JDK but no Docker or Go.
 
 ## Decision
 

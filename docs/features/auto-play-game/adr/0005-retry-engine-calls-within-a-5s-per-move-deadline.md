@@ -57,5 +57,4 @@ All numbers live in `@ConfigurationProperties` in `session/config`. A library th
 ## Links
 
 - Spec: [[../spec.md]] AC-07, AC-07b, AC-07c, AC-08, AC-09, §6 Retry tolerance, §6.1
-- SAD: [[../sad.md]] §4, §8, §10
 - Related ADR: [[0003-replay-the-original-confirmation-for-an-identical-move-retry]], [[0004-run-each-simulation-on-its-own-virtual-thread]]

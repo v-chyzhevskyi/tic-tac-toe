@@ -12,8 +12,8 @@ import java.util.Map;
 
 /**
  * The allow-list of offered strategies, in display order, exact-name match only. The strategies are
- * built by configuration and handed in (sad §5): the base ones (random, rule-based) and, only with
- * a key, the model strategy with one strategy per offered language model.
+ * built by configuration and handed in: the base ones (random, rule-based) and, only with a key,
+ * the model strategy with one strategy per offered language model.
  */
 public final class StrategyCatalog {
 

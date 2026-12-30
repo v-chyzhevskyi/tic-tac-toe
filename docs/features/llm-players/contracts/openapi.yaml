@@ -1,16 +1,13 @@
-# Contract for llm-players — DERIVED, not hand-written:
-#   fields + constraints  ← data-model.md (Session Δ, ConfirmedMove Δ, MoveOrigin, LanguageModelName, ErrorReason Δ)
-#                           + auto-play-game data-model.md for everything unchanged
-#   error responses       ← sad.md §6 alt-branches (Critical flows 1–3, Flows 4–5) + §8 Error handling
-#   endpoint list + shape ← spec.md §4 US-01..US-10 / §5 AC-01..AC-19
-# Traceability per field: api-sync-report.md. SSE event contract: events.md.
+# Contract for llm-players. Describes the API as built; keep it in step with the controllers and DTOs.
+# Endpoints and behaviour follow spec.md §4 US-01..US-10 / §5 AC-01..AC-19
+# SSE event contract: events.md.
 #
 # Scope: the session-service API as it stands after this feature. engine-service is unchanged (ADR-0001)
 # and stays specified in ../../auto-play-game/contracts/openapi.yaml (tag `engine`).
 # Every change against auto-play-game is ADDITIVE: new optional request fields, new response fields,
 # new enum values, new error codes. A client that ignores unknown fields keeps working.
 #
-# Deviations from the api-skill defaults (inherited from auto-play-game, recorded in api-sync-report.md):
+# Deviations from the api-skill defaults (inherited from auto-play-game):
 #   - Error body = RFC 9457 Problem Details + `code` extension (repo convention).
 #   - No BearerAuth: no authentication by design (spec §6.1). Global `security: []`. The model provider
 #     key is never accepted from a request (spec §6.1); it exists only in operator configuration.
@@ -55,7 +52,7 @@ paths:
       summary: List the offered strategies and language models
       description: |
         The StrategyCatalog allow-list plus the model strategy's availability. The page reads it on load to
-        fill the X and O pickers and, for a model player, the language model picker (SCR-01, Critical flow 1).
+        fill the X and O pickers and, for a model player, the language model picker (SCR-01).
         - With a model provider key: `strategies` includes `model`, and `modelStrategy` lists the operator's
           offered language models **in the operator's order** with the default (AC-19).
         - Without a key: `strategies` omits `model`, and `modelStrategy` says it is unavailable with the
@@ -114,7 +111,7 @@ paths:
         7. the session has a model player and the model-session limit (≤ 5) is reached
            → 422 `session.model_limit_reached` (AC-14). A create without a model player never gets this.
 
-        Steps 6 and 7 run as one atomic reservation of both slots (data-model §Indexes, Flow 1, Flow 4).
+        Steps 6 and 7 run as one atomic reservation of both slots.
         Not idempotent, as before: a retried create makes a second, independent session.
       operationId: createSession
       requestBody:
@@ -246,7 +243,7 @@ paths:
       description: |
         Strategies and the language model of each model player, simulation state, the engine game id, board,
         game status, the confirmed moves in order **each with its move origin**, the error reason if errored,
-        and when the simulation started and ended (US-02, AC-10, AC-12, Flow 5). The origins are the same as
+        and when the simulation started and ended (US-02, AC-10, AC-12). The origins are the same as
         on the live stream, and a retried confirmation shows its origin once (AC-12). A provider-caused error
         names the model provider, never the engine (AC-10), and never quotes the provider (AC-16).
       operationId: getSession
@@ -318,7 +315,7 @@ paths:
         Unchanged from auto-play-game: CREATED → RUNNING with a compare-and-set, returning at once. For a
         session with a model player it also returns before any provider call: the first model move is asked
         in the background right after the engine game is created, and the page shows that player as thinking
-        from this response on (AC-01, AC-17, Critical flow 1). Takes no request body.
+        from this response on (AC-01, AC-17). Takes no request body.
       operationId: startSimulation
       responses:
         "202":
@@ -711,11 +708,11 @@ components:
         startedAt:
           type: [string, "null"]
           format: date-time
-          description: When the simulation started (CREATED → RUNNING); null while CREATED. New in the wire, already stored (SAD §10 R-1)
+          description: When the simulation started (CREATED → RUNNING); null while CREATED. New in the wire, already stored
         endedAt:
           type: [string, "null"]
           format: date-time
-          description: When the session finished or errored; null until then (SAD §10 R-1)
+          description: When the session finished or errored; null until then
 
     # ── SSE event payloads (the `data:` JSON of each event — events.md) ──
     MoveEvent:

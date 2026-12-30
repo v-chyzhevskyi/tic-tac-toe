@@ -59,5 +59,4 @@ Unknown game → **404**. Because all of this happens in one `compute` per game,
 ## Links
 
 - Spec: [[../spec.md]] AC-10, AC-11, AC-13, AC-14, AC-14b, §8 OQ-3
-- SAD: [[../sad.md]] §4, §8
 - Related ADR: [[0005-retry-engine-calls-within-a-5s-per-move-deadline]]
