@@ -53,5 +53,4 @@ This is the first time the system handles a secret: the operator's paid model pr
 ## Links
 
 - Spec: [[../spec.md]] US-07, US-09, AC-16, AC-18, §6 Key confidentiality, Test isolation, §6.1
-- SAD: [[../sad.md]] §7, §8, §10
 - Related ADR: [[0004-classify-provider-failures-by-http-status-and-treat-anything-unlisted-as-unexpected]], [[0005-ask-for-the-cell-as-a-json-object-and-read-it-strictly]]

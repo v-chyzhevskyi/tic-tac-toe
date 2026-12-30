@@ -57,5 +57,4 @@ A per-attempt limit is what makes AC-08's "does not answer in time" mean one att
 ## Links
 
 - Spec: [[../spec.md]] AC-04, AC-07, AC-08, AC-17, §6 Thinking budget, Shutdown, §8 OQ-4
-- SAD: [[../sad.md]] §4, §8, §10
 - Related ADR: [[0002-widen-the-strategy-port-to-return-a-proposed-move-with-its-origin]], [[0004-classify-provider-failures-by-http-status-and-treat-anything-unlisted-as-unexpected]], auto-play-game [[../../auto-play-game/adr/0005-retry-engine-calls-within-a-5s-per-move-deadline]]

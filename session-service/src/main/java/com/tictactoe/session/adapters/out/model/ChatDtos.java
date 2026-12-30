@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.Map;
 
-/** The session's own copies of the provider's chat-completion request shapes (sad §2). */
+/** The session's own copies of the provider's chat-completion request shapes. */
 final class ChatDtos {
 
   private ChatDtos() {}

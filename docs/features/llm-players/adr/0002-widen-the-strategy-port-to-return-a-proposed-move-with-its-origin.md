@@ -50,5 +50,4 @@ Today the port is `Cell choose(Board board, Player me)`: synchronous, with no wa
 ## Links
 
 - Spec: [[../spec.md]] §1, AC-04, AC-09, AC-10, AC-10b, AC-12
-- SAD: [[../sad.md]] §4, §5
 - Related ADR: [[0003-bound-each-model-move-by-one-deadline-and-cut-the-call-in-flight-at-it]], [[0006-carry-the-move-origin-on-every-confirmed-move-and-derive-the-thinking-state-on-the-page]]

@@ -51,5 +51,4 @@ The page must show every move's origin, attempts and thinking time, live and aft
 ## Links
 
 - Spec: [[../spec.md]] AC-04, AC-12, AC-13, AC-17, AC-19, §6 First sign of life
-- SAD: [[../sad.md]] §4, §5, §8
 - Related ADR: [[0001-extend-the-session-service-and-the-game-page-and-leave-the-engine-unchanged]], [[0002-widen-the-strategy-port-to-return-a-proposed-move-with-its-origin]], auto-play-game [[../../auto-play-game/adr/0006-replay-confirmed-moves-on-every-sse-subscription]]

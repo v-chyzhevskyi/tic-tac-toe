@@ -9,10 +9,9 @@ feature_size: M
 # Events — auto-play-game
 
 This is the async contract for the one push channel in this feature: the **server-sent event stream** from
-`session-service` to the game page (ADR-0002, ADR-0006). It is derived from `sad.md` §6 Critical flows 1–3,
-Flow 5 and Flow 7. Every event here is a message from session to page in one of those diagrams.
+`session-service` to the game page (ADR-0002, ADR-0006).
 
-There is **no message bus and no service-to-service event** (SAD §8 "Events (between services)"). The engine
+There is **no message bus and no service-to-service event**. The engine
 never calls the session. All session → engine integration is synchronous HTTP (`openapi.yaml`, tag `engine`).
 
 ## Channel: `GET /api/v1/sessions/{sessionId}/events`
@@ -46,8 +45,6 @@ data: {"seq":3,"player":"X","cell":{"row":0,"col":1},"gameStatus":"IN_PROGRESS",
 - **Payload:** `MoveEvent`, with required `seq` (1..9), `player` (`X`|`O`), `cell` (`{row, col}`, 0..2),
   `gameStatus` (the engine's status right after this move), and `confirmedAt` (ISO-8601, when the session
   received the confirmation; the live-delay probe, spec §6).
-- **Origin:** Critical flow 1 → "move event (seq, player, cell, game status)". Critical flow 3 → "move events
-  for the missing confirmed moves". Flow 7 → "publish move K".
 - **Client rule:** ignore a `move` whose `seq` is already drawn. This is a second line of defence (ADR-0006).
 
 ## Event: `finished`
@@ -62,7 +59,6 @@ data: {"gameStatus":"WON","winner":"X","winningLine":[{"row":0,"col":0},{"row":0
 - **SSE `id`:** none, so the client's `Last-Event-ID` stays the last move's `seq`.
 - **Payload:** `FinishedEvent`, with required `gameStatus` (`WON`|`DRAW`), `winner` (`X`|`O`, null on a
   draw), and `winningLine` (3 cells, null on a draw).
-- **Origin:** Critical flow 1 → "finished event". Critical flow 3 → "finished event, then the stream closes".
 
 ## Event: `errored`
 
@@ -82,20 +78,18 @@ data: {"kind":"RULE_REFUSED","message":"That cell is already taken.","rule":"urn
   | `ENGINE_UNAVAILABLE` | retry budget spent: no connection, timeout, or 5xx (AC-07, AC-07c); or, at once and without retry, the engine rejected the session's request itself: any other 4xx (a malformed move, or any 4xx to create a game) | "The game engine is unavailable." | null |
   | `GAME_LOST` | engine answered 404 `game.not_found` (AC-09) | "The game engine lost this game." | null |
   | `RULE_REFUSED` | engine answered 409 / 422 to a move (AC-07b); an unreadable Problem body gives "The game engine refused the move." and `about:blank` | the engine Problem's `detail` | the engine Problem's `type` |
-- **Origin:** Critical flow 2 → the three `errored` branches. Flow 5 → "errored event (the game engine is
-  unavailable)". Critical flow 3 → "errored event with the same reason, then the stream closes".
 
 ## Stream lifecycle
 
 1. **Subscribe:** replay `move` events for the confirmed moves after `Last-Event-ID`, in order.
 2. **Session running:** live `move` events follow. A **heartbeat comment** (`: keep-alive`) is sent every 15 s
-   while idle (SAD §8).
+   while idle.
 3. **Session finished / errored:** the server sends the terminal event and completes the response. A
    terminal event completes **every** emitter of that session.
 4. **The client must call `eventSource.close()` on `finished` or `errored`.** `EventSource` otherwise
    reconnects automatically after the server closes. The reconnect would be harmless, because it gets the
    replay and the terminal event again, but it would loop.
-5. A failed send to one client drops only that emitter (SAD §8).
+5. A failed send to one client drops only that emitter.
 
 ## Idempotency & retry
 

@@ -9,7 +9,7 @@ feature_size: "M"
 # Spec — llm-players
 
 > **Glossary:** [CONTEXT](../../../CONTEXT.md) (project-wide; no feature-level CONTEXT.md)
-> **Reference module / docs / channels used:** [`docs/idea-brief.md`](../../idea-brief.md) (§1 follow-up idea, §5–§8), [`docs/features/auto-play-game/spec.md`](../auto-play-game/spec.md) (the shipped guarantees this feature builds on), [`docs/architecture-map.md`](../../architecture-map.md), the current strategy and simulation-loop code in `session-service`, and the model provider's public documentation (error responses, structured answers, model catalogue; read 2026-12-23).
+> **Reference module / docs / channels used:** [`docs/features/auto-play-game/spec.md`](../auto-play-game/spec.md) (the shipped guarantees this feature builds on), [`docs/architecture-map.md`](../../architecture-map.md), the current strategy and simulation-loop code in `session-service`, and the model provider's public documentation (error responses, structured answers, model catalogue; read 2026-12-23).
 
 ## 1. Context
 
@@ -271,7 +271,7 @@ Traceability:
 
 ## 8. Open questions
 
-- [x] What typical game duration should a model-against-model game aim for, given the provider publishes no latency figures? Default now: median ≤ 45 s, measured in the owner's 10-game run (§7). — owner: candidate (take-home author), due: before `sdd:design` — **Closed by design:** median ≤ 45 s adopted ([sad §10 R-1](sad.md#10-quality-requirements)).
-- [x] Which language models make up the offered list, and which is the default? Default now: 2–3 small, cheap models that support structured answers, with the cheapest as the default. — owner: candidate (take-home author), due: before `sdd:design` — **Closed by design:** `Qwen/Qwen3.5-9B` (default) and `zai-org/GLM-5.3-Flash`; the default is not the cheapest by input price, for the reason in [sad §2](sad.md#2-constraints).
-- [x] What does the session do if the operator's configuration is inconsistent at start-up (a key with an empty model list, or a default that is not in the list)? Default now: refuse to start, with a plain configuration error. — owner: candidate (take-home author), due: before `sdd:design` — **Closed by design:** refuse to start ([sad §2](sad.md#2-constraints)).
+- [x] What typical game duration should a model-against-model game aim for, given the provider publishes no latency figures? Default now: median ≤ 45 s, measured in the owner's 10-game run (§7). — owner: candidate (take-home author), due: before `sdd:design` — **Closed by design:** median ≤ 45 s adopted.
+- [x] Which language models make up the offered list, and which is the default? Default now: 2–3 small, cheap models that support structured answers, with the cheapest as the default. — owner: candidate (take-home author), due: before `sdd:design` — **Closed by design:** `Qwen/Qwen3.5-9B` (default) and `zai-org/GLM-5.3-Flash`; the default is not the cheapest by input price.
+- [x] What does the session do if the operator's configuration is inconsistent at start-up (a key with an empty model list, or a default that is not in the list)? Default now: refuse to start, with a plain configuration error. — owner: candidate (take-home author), due: before `sdd:design` — **Closed by design:** refuse to start.
 - [x] Does each attempt within the thinking budget get its own time limit, so that one slow call cannot use all three attempts' time? Default now: no separate limit, so an attempt may use the whole remaining budget. Pick it against the chosen models' real latency. — owner: candidate (take-home author), due: before `sdd:design` — **Closed by design:** a 5 s attempt limit, configurable 1–10 s and never above the thinking time ([ADR-0003](adr/0003-bound-each-model-move-by-one-deadline-and-cut-the-call-in-flight-at-it.md)).

@@ -8,9 +8,9 @@ import java.util.Objects;
 import java.util.StringJoiner;
 
 /**
- * What the language model is shown for one attempt (sad §8 Prompt content): the board with its
- * cells numbered 1–9 row by row, the player's mark, the empty cells, the strict answer form and, on
- * a retry, why the last answer was unusable. Nothing else: no ids, no personal data.
+ * What the language model is shown for one attempt: the board with its cells numbered 1–9 row by
+ * row, the player's mark, the empty cells, the strict answer form and, on a retry, why the last
+ * answer was unusable. Nothing else: no ids, no personal data.
  *
  * @param lastUnusableReason the system's own reason the previous answer was unusable, or null
  */

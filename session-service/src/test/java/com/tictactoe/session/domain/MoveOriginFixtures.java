@@ -2,7 +2,7 @@ package com.tictactoe.session.domain;
 
 import java.time.Duration;
 
-/** Move origins for tests (data-model §Test fixtures). */
+/** Move origins for tests. */
 public final class MoveOriginFixtures {
 
   private MoveOriginFixtures() {}

@@ -16,7 +16,7 @@ frontend: "static html + vanilla js (served by session-service)"
 
 > Describes the code as built: the `auto-play-game` and `llm-players` features are both in `main`.
 > A new feature follows the structure and conventions below.
-> Intent comes from `docs/idea-brief.md`: a distributed Tic Tac Toe
+> The project is a distributed Tic Tac Toe
 > take-home for a Backend Engineer role. Two microservices play a game against each other automatically,
 > and a single page shows the moves live.
 
@@ -101,7 +101,7 @@ Dependency rule: `adapters → app → domain`. `domain` depends on nothing. `ap
 
 ## Frontend / UI foundation
 
-Deliberately minimal (idea-brief §5: no separate front-end app).
+Deliberately minimal: no separate front-end app.
 
 - **Component library / design system:** none. One page, `session-service/src/main/resources/static/index.html`.
 - **Design tokens:** a handful of CSS custom properties at the top of the page's `<style>`.
@@ -109,6 +109,7 @@ Deliberately minimal (idea-brief §5: no separate front-end app).
 - **Shared primitives:** the board grid, `Button`, `StatusLine`, `MoveLog`, `StrategyPicker` (a labelled native `<select>`, also used for the language model pickers), `Notice` (`error` / `info`, `role="alert"`) and `OriginTag` (llm-players): an inline badge after each `MoveLog` row with variants `--strategy` (muted), `--model` (accent) and `--fallback` (warning; never styled like `--model`).
 - **Tokens added by llm-players:** `--warn-bg`, `--warn-border`, `--warn-fg`, used only by `OriginTag--fallback`.
 - **State / data-fetching:** `fetch` for `POST` start and `EventSource` for the SSE stream. No libraries.
+- **Screen ids** (cited as `SCR-NN` in code and contracts): `SCR-01` no session followed (strategy pickers and Start), `SCR-02` following a session (board, move log, status), `SCR-03` session unavailable.
 - **Closest UI precedent:** the existing `index.html`. Every UI change edits that one file.
 
 ## Where things live / closest precedents
@@ -123,11 +124,11 @@ Deliberately minimal (idea-brief §5: no separate front-end app).
 ## Constraints & known tech-debt
 
 - **Single instance per service:** in-memory state means no horizontal scaling, and a restart loses games. Documented, not solved (ADR-0003).
-- **No service discovery or API gateway:** the engine URL is configuration (`ENGINE_BASE_URL`, default `http://localhost:8081`). The README explains when you'd add them (idea-brief §5).
+- **No service discovery or API gateway:** the engine URL is configuration (`ENGINE_BASE_URL`, default `http://localhost:8081`). The README explains when you'd add them.
 - **The two services share no code:** the contract is held by the WireMock tests and the system test, not the compiler (ADR-0002). The system tests are therefore mandatory in CI.
 - **Docker path is verified only in CI:** the author's machine has no Docker, so `./run.sh` is the path tested locally.
 - **Ports:** session 8080 (page + API), engine 8081.
 
 ## Related documents
 
-`CLAUDE.md` is the short version of this map, `docs/adr/` and `docs/features/*/adr/` record the decisions, `CONTEXT.md` is the glossary, and `docs/idea-brief.md` is the source of intent.
+`CLAUDE.md` is the short version of this map, `docs/adr/` and `docs/features/*/adr/` record the decisions, `docs/features/*/spec.md` hold the acceptance criteria (`AC-NN`) that code and tests cite, `docs/features/*/contracts/` the API and SSE contracts, and `CONTEXT.md` is the glossary.

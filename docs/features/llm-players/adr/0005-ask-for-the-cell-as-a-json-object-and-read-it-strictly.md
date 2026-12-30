@@ -57,5 +57,4 @@ Each failure has its own reason, which goes into the next prompt: "not a JSON ob
 ## Links
 
 - Spec: [[../spec.md]] AC-05, AC-06, §6.1 abuse cases, §7 KPI
-- SAD: [[../sad.md]] §2, §4
 - Related ADR: [[0004-classify-provider-failures-by-http-status-and-treat-anything-unlisted-as-unexpected]]

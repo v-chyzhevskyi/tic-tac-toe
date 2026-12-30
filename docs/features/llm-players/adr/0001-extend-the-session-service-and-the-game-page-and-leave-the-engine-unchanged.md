@@ -48,5 +48,4 @@ The model strategy is a new way for an automated player to choose a cell, so it 
 ## Links
 
 - Spec: [[../spec.md]] §1, US-01, US-02, US-05, AC-11
-- SAD: [[../sad.md]] §4, §5
 - Related ADR: [[0006-carry-the-move-origin-on-every-confirmed-move-and-derive-the-thinking-state-on-the-page]], auto-play-game [[../../auto-play-game/adr/0002-render-the-game-page-client-side-from-sse-events]]

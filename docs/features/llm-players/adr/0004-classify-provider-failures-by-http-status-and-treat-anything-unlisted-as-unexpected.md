@@ -68,5 +68,4 @@ Spec §6 requires 100% of the classes to be classified "as listed in design". Sp
 ## Links
 
 - Spec: [[../spec.md]] §1 (model provider documentation), AC-08, AC-09, AC-10, AC-10b, AC-16, §6 Failure classification
-- SAD: [[../sad.md]] §2, §4, §8
 - Related ADR: [[0003-bound-each-model-move-by-one-deadline-and-cut-the-call-in-flight-at-it]], [[0005-ask-for-the-cell-as-a-json-object-and-read-it-strictly]]

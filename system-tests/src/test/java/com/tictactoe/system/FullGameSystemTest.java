@@ -111,7 +111,7 @@ class FullGameSystemTest {
         assertThat(finished.data()).as(label).containsPattern("\"winningLine\":\\[\\{");
       }
       if (game.strategyX().equals("rule-based") && game.strategyO().equals("rule-based")) {
-        assertThat(status).as(label + ": two perfect players draw (SAD §11)").isEqualTo("DRAW");
+        assertThat(status).as(label + ": two perfect players draw").isEqualTo("DRAW");
       }
 
       // AC-01 / AC-05 timing at the default pace.

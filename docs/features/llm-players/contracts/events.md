@@ -13,20 +13,20 @@ to the game page. The channel's mechanics are unchanged and stay specified in
 [auto-play-game `events.md`](../../auto-play-game/contracts/events.md): producer, consumers, at-least-once delivery
 with gap-free replay, ordering by `seq`, stream lifecycle, heartbeat, and the 404 before the stream opens.
 
-What changes is derived from `sad.md` §6 Critical flows 2–3 and Flows 4–5, ADR-0006 and `data-model.md`:
+What changes (ADR-0006):
 - `move` gains `origin`;
 - `errored` gains five kinds.
 
 **No new event type** (ADR-0006). The thinking state is derived on the page.
 
 There is still **no message bus and no service-to-service event**. The model provider is called synchronously
-from the session's own threads (SAD §8 "Events (between services)"). Nothing in this stream comes from the provider,
-which never sees a session, a game or an id (SAD §3).
+from the session's own threads. Nothing in this stream comes from the provider,
+which never sees a session, a game or an id.
 
 ## Channel: `GET /api/v1/sessions/{sessionId}/events`
 
 Unchanged. See auto-play-game `events.md` §Channel. One addition to the consumers: the owner's 10-game KPI run
-(spec §7, SAD §10 R-1) reads the attempts and thinking times off the stream or the session details.
+(spec §7) reads the attempts and thinking times off the stream or the session details.
 
 ## Event: `move` — changed
 
@@ -52,9 +52,7 @@ data: {"seq":3,"player":"X","cell":{"row":0,"col":0},"gameStatus":"IN_PROGRESS",
   | `FALLBACK` | 1..3 | 0..10000 | `NO_USABLE_ANSWER` \| `NO_ANSWER_IN_TIME` \| `PROVIDER_TEMPORARILY_UNAVAILABLE` | "fallback", attempts, thinking time, and "no usable answer" / "no answer in time" / "the model provider was temporarily unavailable" |
 
 - **Replay:** the replayed `move` events carry the same `origin` as the live ones, because the origin is part of the
-  stored `ConfirmedMove` (AC-12, Flow 5). A retried confirmation was recorded once, so it is replayed once.
-- **Origin (sequence):** Critical flow 2 → "move event with the origin, attempts and thinking time". Flow 4 loop.
-  Flow 5 → "replayed move events 1 to N, each with the origin, attempts and thinking time it had live".
+  stored `ConfirmedMove` (AC-12). A retried confirmation was recorded once, so it is replayed once.
 - **Never in the payload:** the raw answer, the prompt, the per-attempt unusable reasons, the provider's error text,
   the key (AC-16).
 - **Client rule:** unchanged (ignore a `move` whose `seq` is already drawn). New: after drawing a `move`, show the
@@ -82,8 +80,6 @@ data: {"kind":"PROVIDER_KEY_REFUSED","message":"The model provider refused the k
 | `STRATEGY_FAILED` | an unexpected fault in the model strategy's own code (AC-10b) | "The model strategy failed." |
 
 - No fallback move precedes any of the new kinds. The board stays at the last confirmed move (AC-09, AC-10b).
-- **Origin (sequence):** Critical flow 3 → the permanent-refusal and unlisted-failure branches. Flow 4 → the errored
-  `else`. Flow 5 → the provider-reason `opt` (the same reason after a reload).
 - **Client rule:** a new kind is shown with its `message` as-is, like the existing ones. A page that does not know a
   kind still shows the message.
 

@@ -55,6 +55,4 @@ Because subscribing and publishing both hold the same lock, a move is either in 
 ## Links
 
 - Spec: [[../spec.md]] AC-05, AC-06, AC-12, AC-16, §6 Live delay
-- UX flows: [[../ux-flows.md]] Flow US-02, Flow US-03
-- SAD: [[../sad.md]] §4, §6
 - Related ADR: [[0002-render-the-game-page-client-side-from-sse-events]], [[0004-run-each-simulation-on-its-own-virtual-thread]]

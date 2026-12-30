@@ -55,5 +55,4 @@ Session removal therefore happens between 20 and 21 min after the end, and engin
 ## Links
 
 - Spec: [[../spec.md]] §6 Retention of finished sessions, §6.1, AC-16
-- SAD: [[../sad.md]] §8, §10, §11
 - Related ADR: [[0005-retry-engine-calls-within-a-5s-per-move-deadline]]
