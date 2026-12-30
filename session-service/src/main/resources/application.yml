@@ -32,7 +32,7 @@ simulation:
 # The model strategy. Every value is documented once, on ModelProperties.
 model:
   # The operator's key, from the environment only; never a value here (ADR-0007).
-  api-key: ${MODEL_PROVIDER_KEY:tgp_v1_3hJK_nlM2REAoHm9jMujPFhfvpmuBnydCfoLs4PV6Yw}
+  api-key: ${MODEL_PROVIDER_KEY:}
   base-url: https://api.together.ai
   offered:
     - Qwen/Qwen3.5-9B
@@ -43,6 +43,10 @@ model:
   attempt-limit: 5s
   session-limit: 5
   connect-timeout: 1s
+# Adds the MDC ids to every line of the default log format.
+logging:
+  pattern:
+    correlation: "[sessionId=%X{sessionId:-} gameId=%X{gameId:-}] "
 management:
   endpoints:
     web:

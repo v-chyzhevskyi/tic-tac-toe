@@ -16,6 +16,10 @@ engine:
     sweep-interval: 60s
 server:
   port: ${PORT:8081}
+# Adds the MDC id to every line of the default log format (the engine knows no sessions).
+logging:
+  pattern:
+    correlation: "[gameId=%X{gameId:-}] "
 management:
   endpoints:
     web:
